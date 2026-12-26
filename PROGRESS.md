@@ -282,7 +282,7 @@ Một sơ đồ, 1 luồng, 3 giây mỗi bộ, trung bình 2 lần chạy, đơ
 
 - "Tất cả 1 chiều" kém "Mỗi bộ 1 chiều" 2,0 điểm (sai số 0,7).
 - "Tự do" kém "Mỗi bộ 1 chiều" 0,6 điểm (sai số 0,3). Theo luật thì nó không thể kém, nên đây là chỗ lõi cũ chưa khai thác được.
-- Hai lần chạy cùng một mã lệch nhau tới 1,5 điểm, nên đừng kết luận từ một lần chạy.
+- Hai lần chạy cùng một mã lệch nhau tới 1,5 điểm ở sơ đồ 8 bộ, 2,9 điểm ở sơ đồ 2 bộ, nên đừng kết luận từ một lần chạy.
 
 **Hình 13. Ba chế độ xoay và số bộ.**
 
