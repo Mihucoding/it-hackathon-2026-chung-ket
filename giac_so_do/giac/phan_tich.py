@@ -280,12 +280,15 @@ def _kiem_soc_khoa(rap: Rap, ty_le: TyLe, khoa: Sequence[ViTri], cfg: CauHinh) -
 
 
 def giac_phan_con_lai(rap_cat: Rap, ty_le: TyLe, vi_tri_hien_tai: Sequence[ViTri], chi_so_khoa: Sequence[int],
-                      cfg: CauHinh, *, giay: float | None = None) -> SoDo:
+                      cfg: CauHinh, *, giay: float | None = None, khoa_moi_goc: bool = False) -> SoDo:
     """Giữ nguyên các chi tiết có chỉ số trong `chi_so_khoa`, giác lại phần còn lại quanh chúng.
 
     Chi tiết khóa vào đề của nest như vùng cấm. Thứ tự chi tiết trong kết quả giống `vi_tri_hien_tai`, và sơ đồ
     không bị dời về x = 0. Sơ đồ hiện tại đã hợp lệ mà giác lại không ngắn hơn thì trả sơ đồ hiện tại.
+    `khoa_moi_goc`: nhận cả chi tiết khóa ở góc ngoài luật canh sợi (người dùng cố ý xoay tay). Phần giác lại vẫn
+    chỉ dùng góc đúng luật, nhưng cả sơ đồ thì không còn đúng luật nên nơi gọi phải báo rõ.
     """
+    cfg_kiem = replace(cfg, che_do_canh_soi="tu_do", goc_chi_tiet={}) if khoa_moi_goc else cfg
     hien_tai = tuple(vi_tri_hien_tai)
     _kiem_dau_vao(rap_cat, ty_le, hien_tai, cfg)
     for i in chi_so_khoa:
@@ -296,10 +299,10 @@ def giac_phan_con_lai(rap_cat: Rap, ty_le: TyLe, vi_tri_hien_tai: Sequence[ViTri
         raise ValueError(f"chi_so_khoa bị trùng: {sorted(i for i, n in Counter(chi_so_khoa).items() if n > 1)}")
     khoa = [hien_tai[i] for i in sorted(giu)]
     if khoa:
-        _kiem_manh_khoa(rap_cat, ty_le, khoa, cfg)
+        _kiem_manh_khoa(rap_cat, ty_le, khoa, cfg_kiem)
 
     sd_cu = _so_do(rap_cat, ty_le, hien_tai, cfg)
-    kiem_cu = kiem_so_do_chi_tiet(rap_cat, sd_cu, cfg)
+    kiem_cu = kiem_so_do_chi_tiet(rap_cat, sd_cu, cfg_kiem)
     if len(giu) == len(hien_tai):
         if not kiem_cu["hop_le"]:
             raise ValueError(f"Đã khóa mọi chi tiết nhưng sơ đồ không hợp lệ: {'; '.join(kiem_cu['loi'][:5])}")
@@ -322,7 +325,7 @@ def giac_phan_con_lai(rap_cat: Rap, ty_le: TyLe, vi_tri_hien_tai: Sequence[ViTri
 
     moi = doc_vi_tri(dat, rap_giac, cfg, goc_chung, nghieng)
     sd_moi = _so_do(rap_cat, ty_le, _ghep(hien_tai, giu, moi), cfg)
-    kiem_moi = kiem_so_do_chi_tiet(rap_cat, sd_moi, cfg)
+    kiem_moi = kiem_so_do_chi_tiet(rap_cat, sd_moi, cfg_kiem)
     if kiem_cu["hop_le"] and not (kiem_moi["hop_le"] and sd_moi.dai < sd_cu.dai - NGAN_HON):
         return sd_cu
     if not kiem_moi["hop_le"]:

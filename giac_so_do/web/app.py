@@ -51,8 +51,9 @@ from giac.giac import SoDo, ViTri, dinh_dat, hinh_theo_ma
 from giac.hinh_hoc import dien_tich as dien_tich_hinh, doi, trong_tam, xoay
 from giac.ke_hoach import KeHoach, cac_ke_hoach, chon_ke_hoach
 from giac.kiem_tra import kiem_so_do, kiem_tra
-from giac.quy_tac import ap_dung_do_co, giac_co_quy_tac, goc_cho_phep
+from giac.quy_tac import ap_dung_do_co, giac_co_quy_tac, goc_cho_phep, goc_duoc_phep, ten_tu_ma
 from giac.rap_mau import tao_rap_mau, tao_rap_mau_san_xuat
+from giac.tim_cho import tim_cho
 from giac.ty_le import TyLe, dien_tich
 from giac.vong_lap import KhongXepVua, toi_uu
 
@@ -783,6 +784,19 @@ def _phan_tich_so_do(sd: SoDo, hinh: Mapping[str, Any], kho_vai: float) -> dict[
     return kq
 
 
+def _kiem_goc_tu_do(rap_cat: Mapping[str, Sequence[ChiTiet]], sd: SoDo, cfg: CauHinh, hop_le: bool) -> dict[str, Any]:
+    """Phân biệt sai hình học với sai luật góc, để người dùng xoay tay góc bất kỳ mà vẫn thấy mình đang ngoài luật.
+
+    `dung_hinh`: không chồng, không ra ngoài vải khi bỏ qua luật góc. `ngoai_luat`: thứ tự các mảnh có góc không được
+    phép. Sơ đồ ngoài luật không bao giờ được coi là hợp lệ, nên vẫn không xuất được file kết quả.
+    """
+    if hop_le:
+        return {"dung_hinh": True, "ngoai_luat": []}
+    lech = [i for i, vt in enumerate(sd.vi_tri) if not goc_duoc_phep(vt.goc, ten_tu_ma(vt.ma), cfg)]
+    noi_goc = dataclasses.replace(cfg, che_do_canh_soi="tu_do", goc_chi_tiet={})
+    return {"dung_hinh": kiem_so_do_chi_tiet(rap_cat, sd, noi_goc)["hop_le"], "ngoai_luat": lech}
+
+
 def _dong_goi_so_do(
     idx: int,
     ty_le: TyLe,
@@ -840,6 +854,7 @@ def _dong_goi_so_do(
         "vung_loi_vai": mr["vung_loi_vai"],
         "min_gap_mm": round(kq_kiem["min_gap_mm"], 6) if kq_kiem["min_gap_mm"] is not None else None,
         "hop_le": kq_kiem["hop_le"],
+        **_kiem_goc_tu_do(rap_cat, sd, cfg_chay, kq_kiem["hop_le"]),
         "loi": kq_kiem["loi"],
         "bad_placements": kq_kiem["bad_placements"],
         "chi_tiet": ds_ct,
@@ -1164,11 +1179,8 @@ def _xu_ly_pareto(payload: Mapping[str, Any]) -> dict[str, Any]:
     return {**_goi_bo_giac(ham, rap, cfg_goc, giay_moi_muc_tieu=giay, **kem), "ten_rap": ten_rap}
 
 
-def _xu_ly_sua_so_do(payload: Mapping[str, Any], kho_phien: KhoPhien, *, khoa_manh: bool) -> dict[str, Any]:
-    """Phần chung của `/api/pin-renest` (`khoa_manh=True`) và `/api/optimize-marker`.
-
-    Chỉ ghi vào phiên khi sơ đồ mới qua được bộ kiểm khe; nếu không thì báo 422 và giữ sơ đồ cũ.
-    """
+def _doc_so_do_dang_sua(payload: Mapping[str, Any], kho_phien: KhoPhien) -> tuple[PhienLamViec, int, TyLe, SoDo]:
+    """(phiên, thứ tự sơ đồ, tỷ lệ, sơ đồ đang hiện trên trang) của một yêu cầu sửa sơ đồ."""
     session_id = payload.get("session_id")
     if not isinstance(session_id, str) or not session_id:
         raise LoiYeuCau("Thiếu 'session_id'")
@@ -1176,17 +1188,44 @@ def _xu_ly_sua_so_do(payload: Mapping[str, Any], kho_phien: KhoPhien, *, khoa_ma
     if phien is None:
         raise LoiYeuCau("Phiên làm việc không tồn tại hoặc đã hết hạn", HTTPStatus.NOT_FOUND)
     idx, ty_le = _tim_ty_le_phien(phien, payload)
-    rap_cat, cfg = phien.rap_cat, phien.cfg_chay
-    sd_cu, _ = _dung_so_do_tu_vi_tri(ty_le, payload.get("vi_tri"), rap_cat, cfg)
-    if Counter(vt.ma for vt in sd_cu.vi_tri) != Counter(vt.ma for vt in phien.so_do_goc[ty_le].vi_tri):
+    sd, _ = _dung_so_do_tu_vi_tri(ty_le, payload.get("vi_tri"), phien.rap_cat, phien.cfg_chay)
+    if Counter(vt.ma for vt in sd.vi_tri) != Counter(vt.ma for vt in phien.so_do_goc[ty_le].vi_tri):
         raise LoiYeuCau("'vi_tri' phải có đủ và đúng các mảnh của sơ đồ trong phiên")
+    return phien, idx, ty_le, sd
+
+
+def _luu_so_do_sua(phien: PhienLamViec, idx: int, ty_le: TyLe, sd: SoDo, so_do: Mapping[str, Any]) -> dict[str, Any]:
+    """Phần trả về chung sau khi sửa sơ đồ. Sơ đồ chỉ sai luật góc thì hiện trên trang, phiên giữ bản đúng luật để xuất."""
+    with phien.lock:
+        if so_do["hop_le"]:
+            phien.da_giac[ty_le] = sd
+        da_giac = {**phien.da_giac, ty_le: sd}
+    erp = xuat_bao_gia_erp(
+        phien.rap_cat, phien.ke_hoach, da_giac, phien.cfg_goc, uu_tien=phien.uu_tien,
+        meta={"ten_rap": phien.ten_rap, "session_id": phien.session_id, "da_sua_tay": True},
+    )
+    return {"session_id": phien.session_id, "so_do_index": idx, "so_do": so_do, "erp": erp}
+
+
+def _xu_ly_sua_so_do(payload: Mapping[str, Any], kho_phien: KhoPhien, *, khoa_manh: bool) -> dict[str, Any]:
+    """Phần chung của `/api/pin-renest` (`khoa_manh=True`) và `/api/optimize-marker`.
+
+    Chỉ ghi vào phiên khi sơ đồ mới qua được bộ kiểm khe; nếu không thì báo 422 và giữ sơ đồ cũ. Riêng khi giác lại
+    quanh mảnh khóa mà người dùng cố ý xoay ngoài luật góc (`goc_tu_do`) thì trả sơ đồ về để xem, không ghi vào phiên.
+    """
+    phien, idx, ty_le, sd_cu = _doc_so_do_dang_sua(payload, kho_phien)
+    rap_cat, cfg = phien.rap_cat, phien.cfg_chay
     khoa = _doc_chi_so_khoa(payload.get("chi_so_khoa"), len(sd_cu.vi_tri)) if khoa_manh else []
     giay = _doc_giay(payload, "giay", *GIAY_SUA_SO_DO)
 
     bat_dau = time.perf_counter()
     if khoa_manh:
         ham = _ham_bat_buoc("giac.phan_tich", "giac_phan_con_lai")
-        sd_moi = _goi_bo_giac(ham, rap_cat, ty_le, sd_cu.vi_tri, khoa, cfg, giay=giay)
+        # Mảnh khóa xoay tay ra ngoài luật góc chỉ được nhận khi trang web nói rõ là cố ý
+        co_y = payload.get("goc_tu_do") is True and any(
+            not goc_duoc_phep(sd_cu.vi_tri[i].goc, ten_tu_ma(sd_cu.vi_tri[i].ma), cfg) for i in khoa)
+        kem = {"khoa_moi_goc": True} if co_y else {}
+        sd_moi = _goi_bo_giac(ham, rap_cat, ty_le, sd_cu.vi_tri, khoa, cfg, giay=giay, **kem)
         khoa = _tim_manh_khoa(sd_cu.vi_tri, sd_moi.vi_tri, khoa)
     else:
         ham = _ham_bat_buoc("giac.phan_tich", "nen_chat_so_do")
@@ -1197,24 +1236,42 @@ def _xu_ly_sua_so_do(payload: Mapping[str, Any], kho_phien: KhoPhien, *, khoa_ma
 
     lop, ban = phien.ke_hoach[ty_le]
     so_do = _dong_goi_so_do(idx, ty_le, lop, ban, sd_moi, rap_cat, cfg, phien.quy_tac_mo_rong)
-    if not so_do["hop_le"]:
+    chi_lech_khoa = khoa_manh and co_y and so_do["dung_hinh"] and set(so_do["ngoai_luat"]) <= set(khoa)
+    if not so_do["hop_le"] and not chi_lech_khoa:
         raise LoiYeuCau(
             "Không tìm được sơ đồ hợp lệ, giữ nguyên sơ đồ cũ: " + "; ".join(str(x) for x in so_do["loi"][:3]),
             HTTPStatus.UNPROCESSABLE_ENTITY,
         )
-    with phien.lock:
-        phien.da_giac[ty_le] = sd_moi
-        da_giac = dict(phien.da_giac)
-    erp = xuat_bao_gia_erp(
-        rap_cat, phien.ke_hoach, da_giac, phien.cfg_goc, uu_tien=phien.uu_tien,
-        meta={"ten_rap": phien.ten_rap, "session_id": phien.session_id, "da_sua_tay": True},
-    )
-    kq = {"session_id": phien.session_id, "so_do_index": idx, "so_do": so_do, "erp": erp,
-          "thoi_gian_giay": round(thoi_gian, 3)}
+    kq = {**_luu_so_do_sua(phien, idx, ty_le, sd_moi, so_do), "thoi_gian_giay": round(thoi_gian, 3)}
     if khoa_manh:
         return {**kq, "so_manh_khoa": len(khoa), "chi_so_khoa": khoa}
     return {**kq, "dai_truoc_mm": round(sd_cu.dai, 6), "dai_sau_mm": round(sd_moi.dai, 6),
             "rut_ngan_mm": round(sd_cu.dai - sd_moi.dai, 6)}
+
+
+def _xu_ly_tim_cho(payload: Mapping[str, Any], kho_phien: KhoPhien) -> dict[str, Any]:
+    """`POST /api/tim-cho`: mảnh `chi_so` vừa xoay tay còn vướng, tìm chỗ đặt nó mà giữ nguyên góc.
+
+    Kết quả đúng luật thì ghi vào phiên; chỉ sai luật góc thì trả về để xem, phiên giữ bản đúng luật gần nhất.
+    """
+    phien, idx, ty_le, sd_cu = _doc_so_do_dang_sua(payload, kho_phien)
+    rap_cat, cfg = phien.rap_cat, phien.cfg_chay
+    khoa = _doc_chi_so_khoa(payload.get("chi_so_khoa", []), len(sd_cu.vi_tri))
+    [manh] = _doc_chi_so_khoa([payload.get("chi_so")], len(sd_cu.vi_tri))
+    bat_dau = time.perf_counter()
+    sd_moi = _goi_bo_giac(tim_cho, rap_cat, sd_cu, manh, cfg, khoa=khoa)
+    if sd_moi is None:
+        raise LoiYeuCau(
+            "Không còn chỗ nào đặt vừa mảnh này ở góc đang xoay trong chiều dài bàn cắt. "
+            "Đổi góc khác, hoặc khóa mảnh rồi bấm Giác phần còn lại.", HTTPStatus.UNPROCESSABLE_ENTITY)
+    so_do = _dong_goi_so_do(idx, ty_le, *phien.ke_hoach[ty_le], sd_moi, rap_cat, cfg, phien.quy_tac_mo_rong)
+    a, b = sd_cu.vi_tri[manh], sd_moi.vi_tri[manh]
+    return {
+        **_luu_so_do_sua(phien, idx, ty_le, sd_moi, so_do), "chi_so_khoa": khoa,
+        "thoi_gian_giay": round(time.perf_counter() - bat_dau, 3),
+        "di_chuyen_mm": round(math.hypot(b.tx - a.tx, b.ty - a.ty), 1),
+        "so_manh_day": sum(x != y for i, (x, y) in enumerate(zip(sd_cu.vi_tri, sd_moi.vi_tri)) if i != manh),
+    }
 
 
 def _xu_ly_shadow_compare(payload: Mapping[str, Any], kho_phien: KhoPhien | None = None) -> dict[str, Any]:
@@ -2210,6 +2267,8 @@ class GiacRequestHandler(BaseHTTPRequestHandler):
                 self._api_shadow_compare()
             elif path == "/api/recheck":
                 self._api_recheck()
+            elif path == "/api/tim-cho":
+                self._gui_json(HTTPStatus.OK, _xu_ly_tim_cho(self._doc_json(), self.server.kho_phien))
             elif path in ("/api/pin-renest", "/api/optimize-marker"):
                 self._gui_json(HTTPStatus.OK, _xu_ly_sua_so_do(
                     self._doc_json(), self.server.kho_phien, khoa_manh=path == "/api/pin-renest"))
@@ -2344,6 +2403,8 @@ class GiacRequestHandler(BaseHTTPRequestHandler):
             "hieu_suat": round(float(sd_moi.hieu_suat), 6),
             "hieu_suat_pct": round(float(sd_moi.hieu_suat) * 100.0, 2),
             "hop_le": kq_kiem["hop_le"],
+            "dung_hinh": so_do_goi["dung_hinh"],
+            "ngoai_luat": so_do_goi["ngoai_luat"],
             "da_luu": luu_vao_phien,
             "min_gap_mm": round(kq_kiem["min_gap_mm"], 6) if kq_kiem["min_gap_mm"] is not None else None,
             "loi": kq_kiem["loi"],

@@ -121,6 +121,47 @@ class TestSuaSoDo(_CoPhien):
         ma, kq = self.sua("/api/pin-renest")
         self.assertEqual((ma, kq.get("chi_so_khoa")), (200, [2]), kq)
 
+    def test_pin_renest_quanh_manh_xoay_ngoai_luat(self) -> None:
+        """Mảnh khóa xoay 30°: chỉ nhận khi trang web báo là cố ý, trả về để xem nhưng phiên giữ bản đúng luật."""
+        nghieng = (ViTri("THAN|M", 30.0, 160.0, 5.0), ViTri("TAY|M", 0.0, 560.0, 0.0), ViTri("TAY|M", 0.0, 560.0, 250.0))
+        self.loi_giac.giac_phan_con_lai.return_value = _so_do(nghieng)
+        ma, kq = self.sua("/api/pin-renest", vi_tri=_gui(nghieng))
+        self.assertEqual((ma, self.loi_giac.giac_phan_con_lai.call_args.kwargs), (422, {"giay": None}), kq)
+        ma, kq = self.sua("/api/pin-renest", vi_tri=_gui(nghieng), goc_tu_do=True)
+        self.assertEqual((ma, self.loi_giac.giac_phan_con_lai.call_args.kwargs), (200, {"giay": None, "khoa_moi_goc": True}), kq)
+        self.assertEqual([kq["so_do"][k] for k in ("hop_le", "dung_hinh", "ngoai_luat")], [False, True, [0]])
+        self.assertEqual(self.phien.da_giac[(1,)].vi_tri, VI_TRI)
+        # Mảnh giác lại mà cũng ngoài luật thì không nhận
+        self.loi_giac.giac_phan_con_lai.return_value = _so_do(nghieng[:1] + (ViTri("TAY|M", 10.0, 640.0, 0.0),) + nghieng[2:])
+        self.assertEqual(self.sua("/api/pin-renest", vi_tri=_gui(nghieng), goc_tu_do=True)[0], 422)
+
+    def test_tim_cho_manh_vua_xoay(self) -> None:
+        """Mảnh xoay 90° chồng mảnh khác: máy tìm được chỗ, giữ góc; góc đúng luật thì lưu, ngoài luật thì chỉ để xem."""
+        for goc, hop_le in ((90.0, False), (180.0, True)):
+            with self.subTest(goc=goc):
+                vuong = VI_TRI[:1] + (ViTri("TAY|M", goc, 600.0, 200.0),) + VI_TRI[2:]
+                ma, kq = self.goi("/api/tim-cho", session_id="p1", so_do_index=0, vi_tri=_gui(vuong), chi_so=1)
+                self.assertEqual(ma, 200, kq)
+                sd = kq["so_do"]
+                self.assertEqual((sd["hop_le"], sd["dung_hinh"], sd["ngoai_luat"]), (hop_le, True, [] if hop_le else [1]))
+                self.assertEqual([c["goc"] for c in sd["chi_tiet"]], [0.0, goc, 0.0])
+                self.assertEqual((sd["dai_mm"], kq["so_manh_day"]), (800.0, 0))  # khổ 1500 còn trống phía trên
+                self.assertEqual(self.phien.da_giac[(1,)].vi_tri == VI_TRI, not hop_le)
+        for doi in ({"chi_so": 9}, {"chi_so": None}, {"chi_so": 1, "chi_so_khoa": "x"}, {"chi_so": 1, "vi_tri": []}):
+            with self.subTest(doi=doi):
+                self.assertEqual(self.goi("/api/tim-cho", **{"session_id": "p1", "so_do_index": 0, "vi_tri": _gui(), **doi})[0], 400)
+
+    def test_kiem_lai_phan_biet_sai_hinh_va_sai_goc(self) -> None:
+        """Xoay 30° ở chỗ trống: hình đúng, chỉ góc ngoài luật. Chồng mảnh thì hình sai."""
+        trong = _gui((ViTri("THAN|M", 30.0, 160.0, 5.0), ViTri("TAY|M", 0.0, 560.0, 0.0), ViTri("TAY|M", 0.0, 560.0, 250.0)))
+        chong = _gui((ViTri("THAN|M", 30.0, 160.0, 5.0),) + VI_TRI[1:2] + (ViTri("TAY|M", 0.0, 300.0, 250.0),))
+        for vi_tri, mong in ((trong, [False, True, [0]]), (chong, [False, False, [0]]), (_gui(), [True, True, []])):
+            with self.subTest(mong=mong):
+                ma, kq = self.goi("/api/recheck", session_id="p1", so_do_index=0, vi_tri=vi_tri, chi_luu_khi_hop_le=True)
+                self.assertEqual(ma, 200, kq)
+                self.assertEqual([kq[k] for k in ("hop_le", "dung_hinh", "ngoai_luat")], mong)
+                self.assertEqual(self.phien.da_giac[(1,)].vi_tri, VI_TRI)  # bản ngoài luật không vào phiên
+
     def test_pin_renest_manh_khoa_bi_doi(self) -> None:
         ma, kq = self.sua("/api/pin-renest", chi_so_khoa=[1])
         self.assertEqual(ma, 422, kq)
@@ -566,6 +607,9 @@ class TestGiaoDien(unittest.TestCase):
         function renderErpPanel() {} function boDuongCnc() {} function clearTimeout() {}
         function setTimeout() {}
         $("cnc-status").classList = {add() {}};
+        let nutBao = null; // nút việc nên làm tiếp trong câu báo
+        const document = {createElement: () => ({dataset: {}, addEventListener(_, f) { this.bam = f; }})};
+        $("bao-sua-tay").appendChild = (b) => { nutBao = b; };
         Object.assign(sd, {hop_le: true, loi: []});
         lichSuCua(sd);
         const ra = [];
@@ -585,6 +629,7 @@ class TestGiaoDien(unittest.TestCase):
           await doi(100); ghi("hợp lệ");
           await doi(20); ghi("chồng"); ra.push($("bao-sua-tay").textContent);
           await doi(30, {xoay: true}, 180); ghi("xoay vướng"); ra.push(chuaLuu(sd));
+          ra.push($("bao-sua-tay").textContent, nutBao.textContent, Boolean(nutBao.dataset.chuThich));
           await buocLichSu(1); ghi("dở dang thì không làm lại");
           await doi(200); ghi("kéo ra chỗ trống");
           sd.khoa = new Set([0]);
@@ -604,7 +649,9 @@ class TestGiaoDien(unittest.TestCase):
           ghi("giới hạn số bản");
           ra.push(lyDoNgan("(4,): placement 3 (set 0, TÚI (L)|2-XL): ra ngoài tấm vải (bbox x [0, 1])"), lyDoNgan("(1, 0): dài 9 mm"),
             cungViTri({ma: "A", goc: -2.5, tx: 0, ty: 0}, {ma: "A", goc: 357.5, tx: 0, ty: 0}),
-            lyDoNgan("(15,): size M vi phạm quy tắc cung_chieu_ao (chi tiết của cùng 1 áo quay trái chiều)"));
+            lyDoNgan("(15,): size M vi phạm quy tắc cung_chieu_ao (chi tiết của cùng 1 áo quay trái chiều)"),
+            lyDoNgan("(4, 4): BKP-DX|XL xoay 117° (canh sợi cung_chieu_ao chỉ cho (0.0, 180.0))"),
+            lyDoNgan("(4,): CO|M xoay 2.5° (canh sợi mot_chieu chỉ cho (0.0,))"));
           print(JSON.stringify(ra));
         })().catch((e) => print(JSON.stringify("" + e + e.stack)));
         """)
@@ -612,6 +659,8 @@ class TestGiaoDien(unittest.TestCase):
             ["hợp lệ", 100, 0, 2, 2, True, 100],
             ["chồng", 100, 0, 2, 2, True, 100], "Đã trả về bản hợp lệ gần nhất: DAY cỡ M chồng hoặc quá sát NEPDK cỡ M.",
             ["xoay vướng", 30, 180, 2, 2, False, 100], True,
+            "Đã xoay, chưa lưu vì còn vướng: DAY cỡ M chồng hoặc quá sát NEPDK cỡ M. Kéo mảnh sang chỗ trống, hoặc:",
+            "Tự tìm chỗ", True,
             ["dở dang thì không làm lại", 30, 180, 2, 2, False, 100],
             ["kéo ra chỗ trống", 200, 180, 3, 3, True, 200],
             ["hoàn tác", 100, 0, 2, 3, True, 100], [0],
@@ -624,6 +673,53 @@ class TestGiaoDien(unittest.TestCase):
             ["giới hạn số bản", 559, 0, 50, 50, True, 559],
             "TÚI (L) cỡ 2-XL ra ngoài tấm vải.", "dài 9 mm", True,
             "cỡ M có bộ bị quay trái chiều, phải xoay đủ các chi tiết của bộ đó.",
+            "BKP-DX cỡ XL đang ở góc 117°, luật chỉ cho 0° hoặc 180°.", "CO cỡ M đang ở góc 2.5°, luật chỉ cho 0°.",
+        ])
+
+    @unittest.skipUnless(os.path.exists(JSC), "không có JavaScriptCore")
+    def test_xoay_tu_do_ngoai_luat(self) -> None:
+        """Góc bất kỳ mà không chồng thì vẫn vào lịch sử, có nhãn; kéo hỏng thì giữ góc; về được bản đúng luật."""
+        kq = self._chay_js("  // --- Khóa mảnh, giác phần còn lại", "  // --- Đường cắt CNC trước/sau", """
+        function renderKPI() {} function renderMarkerTabs() {} function renderMarkerMeta() {}
+        function renderErpPanel() {} function boDuongCnc() {} function clearTimeout() {} function setTimeout() {}
+        $("cnc-status").classList = {add() {}};
+        const document = {createElement: () => ({dataset: {}, addEventListener() {}})};
+        $("bao-sua-tay").appendChild = () => {};
+        const dinhDat = () => [];
+        Object.assign(sd, {hop_le: true, dung_hinh: true, ngoai_luat: [], loi: []});
+        state.kqDe = {}; state.gocTuDo = true;
+        lichSuCua(sd);
+        // Máy chủ giả: mảnh B chồng khi tx dưới 100; góc khác 0 là ngoài luật
+        fetch2 = async (url, o) => {
+          const b = JSON.parse(o.body), v = b.vi_tri[1];
+          const dung_hinh = v.tx >= 100 || v.tx === 5 && v.goc === 0, lech = v.goc ? [1] : [];
+          goiDi.push(b);
+          return {ok: true, json: async () => ({hop_le: dung_hinh && !lech.length, dung_hinh, ngoai_luat: lech, loi: dung_hinh && !lech.length ? [] : ["(1,): x"],
+            bad_placements: lech, dai_mm: v.tx, chi_tiet: b.vi_tri.map((c) => ({...c, vertices: []}))})};
+        };
+        const ra = [], ghi = (ten) => { const s = activeSoDo(); ra.push([ten, s.chi_tiet[1].tx, s.chi_tiet[1].goc, s.buoc + 1, s.lichSu.length, s.hop_le, chiSaiGoc(s)]); };
+        const doi = async (tx, goc, tuyChon) => { Object.assign(sd.chi_tiet[1], {tx, goc}); triggerRecheck(tuyChon); await choKiemXong(); };
+        (async () => {
+          await doi(100, 37, {xoay: true}); ghi("xoay ở chỗ trống");
+          ra.push($("bao-sua-tay").className, $("bao-sua-tay").textContent, sd.bad_placements);
+          try { chanNgoaiLuat(); } catch (e) { ra.push(e.message); }
+          await doi(20, 37, {truocKeo: {idx: 1, tx: 100, ty: 0, nhap: false}}); ghi("kéo vào chỗ chật");
+          await doi(40, 50, {xoay: true}); ghi("xoay tiếp mà vướng");
+          await doi(30, 50, {truocKeo: {idx: 1, tx: 40, ty: 0, nhap: true}}); ghi("mảnh đang dở kéo vào chỗ chật");
+          await doi(300, 50); ghi("kéo ra chỗ trống");
+          veBanDungLuat(); await choKiemXong(); ghi("về bản đúng luật");
+          print(JSON.stringify(ra));
+        })().catch((e) => print(JSON.stringify("" + e + e.stack)));
+        """)
+        self.assertEqual(kq, [
+            ["xoay ở chỗ trống", 100, 37, 2, 2, False, True], "alert alert-warn",
+            "Đã lưu, nhưng 1 mảnh không ở góc cho phép theo luật của đề (chỉ 0° hoặc 180°) nên chưa xuất được file kết quả nộp.", [],
+            "Chưa xuất: sơ đồ 1 đang có mảnh sai góc theo luật của đề. Xoay mảnh về 0° hoặc 180°, hoặc bấm Về bản đúng luật.",
+            ["kéo vào chỗ chật", 100, 37, 2, 2, False, True],
+            ["xoay tiếp mà vướng", 40, 50, 2, 2, False, False],
+            ["mảnh đang dở kéo vào chỗ chật", 40, 50, 2, 2, False, False],
+            ["kéo ra chỗ trống", 300, 50, 3, 3, False, True],
+            ["về bản đúng luật", 5, 0, 1, 3, True, False],
         ])
 
     @unittest.skipUnless(os.path.exists(JSC), "không có JavaScriptCore")
