@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
+.env
+
+# Sinh ra khi chạy
+solver_cpp/bin/
+giac_so_do/ket_qua/
+
+# Dữ liệu của BTC, mỗi máy tự tải, không đưa lên repo
+giac_so_do/du_lieu_de/
