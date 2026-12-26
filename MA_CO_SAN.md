@@ -14,10 +14,11 @@ Theo Điều 9.2 Thể lệ. Khai báo công cụ AI ở [AI_USAGE.md](AI_USAGE.
 |---|---|---|
 | `solver_cpp/` | Lõi giác chính `nest`, viết từ Vòng loại | Không sửa file nào. Không mang sang `ml/` và `tools/`, nên `build.sh --ml` không dùng được ở đây |
 | `solver_cpp_giac/` | Lõi `nest_giac`: góc riêng từng chi tiết, khóa mảnh, nén chặt | `src/main.cpp`: cờ `--allow-touch` cho chi tiết chạm nhau |
-| `giac_so_do/giac/` | Chia đơn thành các sơ đồ, gọi lõi giác, kiểm kết quả, xuất file | `doc_de.py` viết mới (đọc đề, đề xuất giới hạn, file kết quả); `giac.py`, `vong_lap.py` sửa vài dòng |
-| `giac_so_do/web/` | Máy chủ và giao diện web | Sửa `app.py`, `app.js`, `index.html`, `style.css`: nhập đề chung kết, giác một sơ đồ theo tỷ lệ, bảng chỉ tiêu, xuất file kết quả, bố cục mới |
-| `giac_so_do/tests/` | Bộ test | `test_doc_de.py` viết mới; `test_wave3_web.py` thêm test; `test_wave5_prod.py`, `test_xuat_va_gd3.py` bỏ test của công cụ đo không mang sang |
-| `giac_so_do/scripts/`, `pyproject.toml`, `uv.lock`, `.python-version` | Chạy web, kiểm giấy phép, danh sách thư viện | Không sửa |
+| `giac_so_do/giac/` | Chia đơn thành các sơ đồ, gọi lõi giác, kiểm kết quả, xuất file | `doc_de.py` viết mới (đọc đề, đề xuất giới hạn, file kết quả); `giac.py`, `vong_lap.py`, `erp.py` sửa vài dòng |
+| `giac_so_do/web/` | Máy chủ và giao diện web | Sửa `app.py`, `app.js`, `index.html`, `style.css`: nhập đề chung kết, sửa số bộ từng cỡ, khe giữa các chi tiết, xem hình chi tiết đầu vào, giác một sơ đồ theo tỷ lệ, bảng chỉ tiêu, xuất file kết quả, lịch sử sửa tay (hoàn tác, trả về khi không hợp lệ), bố cục mới |
+| `giac_so_do/tests/` | Bộ test | `test_doc_de.py` viết mới; `test_wave3_web.py`, `test_web_erp.py` thêm test; `test_wave5_prod.py`, `test_xuat_va_gd3.py` bỏ test của công cụ đo không mang sang, `test_wave5_prod.py` sửa test CSS theo bố cục mới |
+| `giac_so_do/scripts/` | Chạy web, kiểm giấy phép | `chay_demo.sh` sửa một dòng hướng dẫn |
+| `giac_so_do/{pyproject.toml,uv.lock,.python-version}` | Danh sách thư viện, bản Python | Không sửa |
 | `giac_so_do/GIAY_PHEP.md` | Giấy phép từng thư viện | Sửa vài câu cho khớp phần mã mang sang |
 | `tests/stress/` | Đề khó đội tự sinh để thử lõi giác | Không sửa |
 | `src/verifier.py`, `src/__init__.py` | Bộ kiểm hình học, viết riêng với lõi giác | Không sửa |

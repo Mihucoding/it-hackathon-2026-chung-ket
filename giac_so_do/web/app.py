@@ -48,8 +48,8 @@ from giac.erp import (
     xuat_bao_gia_erp,
 )
 from giac.giac import SoDo, ViTri, dinh_dat, hinh_theo_ma
-from giac.hinh_hoc import doi, trong_tam, xoay
-from giac.ke_hoach import KeHoach
+from giac.hinh_hoc import dien_tich as dien_tich_hinh, doi, trong_tam, xoay
+from giac.ke_hoach import KeHoach, chon_ke_hoach
 from giac.kiem_tra import kiem_tra
 from giac.quy_tac import ap_dung_do_co, giac_co_quy_tac, goc_cho_phep
 from giac.rap_mau import tao_rap_mau, tao_rap_mau_san_xuat
@@ -66,6 +66,7 @@ CACHE_WEB_DIR = (PROJECT_DIR / "ket_qua" / "cache_web").resolve()
 MAX_BODY_BYTES = 32 * 1024 * 1024  # 32 MB
 MAX_SESSIONS = 32
 GIAY_SUA_SO_DO = (0.2, 60.0)  # giới hạn `giay` của pin-renest / optimize-marker
+KHE_DE_TOI_DA = 20.0  # mm, bằng mức lớn nhất lõi `nest so-do` nhận
 GIAY_PARETO = (0.2, 15.0)  # giới hạn `giay_moi_muc_tieu` của pareto
 
 MIME_TYPES = {
@@ -355,6 +356,15 @@ def _doc_gioi_han_de(payload: Mapping[str, Any]) -> dict[str, float | int | None
     return ra
 
 
+def _doc_khe_de(raw: Any) -> float:
+    """Khe tối thiểu (mm) giữa hai chi tiết. Đề cho chạm nhau nên mặc định 0, khi đó dùng `KHE_CHAM` (xem `doc_de`)."""
+    if raw is None or raw == "":
+        raw = 0
+    if not isinstance(raw, (int, float)) or isinstance(raw, bool) or not 0 <= raw <= KHE_DE_TOI_DA:
+        raise LoiYeuCau(f"Khe giữa các chi tiết phải từ 0 đến {KHE_DE_TOI_DA:g} mm, nhận {raw!r}")
+    return max(float(raw), KHE_CHAM)
+
+
 def _doc_goc_de(raw: Any, huong: str, de: DeThi) -> dict[str, list[float]]:
     """Góc 0° hoặc 180° người dùng đặt riêng cho từng chi tiết; đề chỉ cho phép ở chế độ Tự do."""
     if not raw:
@@ -398,15 +408,17 @@ def _yeu_cau_tu_de(payload: Mapping[str, Any]) -> tuple[dict[str, Any], DeThi, d
     kể cả khi trình duyệt gửi giá trị khác. Có `ty_le` thì chỉ giác một sơ đồ gồm đúng số bộ đó, trải một lớp.
     """
     ty_le = None
+    bien_khe = _doc_khe_de(payload.get("khe"))
+    khe = bien_khe if bien_khe > KHE_CHAM else 0.0
     try:
         de = doc_de(payload["de"])
         nhap = _doc_gioi_han_de(payload)
         if payload.get("ty_le") is None:
-            gioi_han = de_xuat_gioi_han(de, nhap["lop_toi_da"], nhap["ao_toi_da"], nhap["dai_toi_da"])
+            gioi_han = de_xuat_gioi_han(de, nhap["lop_toi_da"], nhap["ao_toi_da"], nhap["dai_toi_da"], khe)
         else:
             ty_le = _doc_ty_le_de(payload["ty_le"], de, nhap["ao_toi_da"])
             de = dataclasses.replace(de, don_hang=ty_le, rap={co: de.rap[co] for co in ty_le})
-            gioi_han = {**de_xuat_gioi_han(de, 1, sum(ty_le.values()), nhap["dai_toi_da"]), "ban_toi_da": 1}
+            gioi_han = {**de_xuat_gioi_han(de, 1, sum(ty_le.values()), nhap["dai_toi_da"], khe), "ban_toi_da": 1}
     except LoiDe as exc:
         raise LoiYeuCau(str(exc)) from exc
     if gioi_han["ao_toi_da"] > 50:
@@ -428,8 +440,10 @@ def _yeu_cau_tu_de(payload: Mapping[str, Any]) -> tuple[dict[str, Any], DeThi, d
     }
     thong_tin = {
         "huong": huong,
+        "bien_khe": bien_khe,
         "gioi_han": {k: {"gia_tri": gioi_han[k], "de_xuat": nhap[k] is None} for k in GIOI_HAN_DE},
         "thieu_chi_tiet": de.thieu,
+        "canh_bao": de.canh_bao,
         "ty_le": ty_le,
     }
     return moi, de, thong_tin
@@ -456,9 +470,23 @@ def _doc_dau_vao(
     if de is not None:
         # Gán sau `doc_don_erp` vì API chung bắt khe từ 1,0001 mm (luật vòng loại)
         ten_rap = ten_file.strip() if isinstance(ten_file, str) and ten_file.strip() else "de_chung_ket"
-        return payload, dataclasses.replace(cfg, bien_khe=KHE_CHAM), uu_tien, de.rap, ten_rap, thong_tin
+        return payload, dataclasses.replace(cfg, bien_khe=thong_tin["bien_khe"]), uu_tien, de.rap, ten_rap, thong_tin
     rap, ten_rap = _doc_rap_tu_yeu_cau(payload, cfg)
     return payload, cfg, uu_tien, rap, ten_rap, None
+
+
+def _giac_vua_ban(rap: Mapping[str, Sequence[ChiTiet]], r: TyLe, cfg: CauHinh, tu_dai: bool) -> tuple[SoDo | None, CauHinh]:
+    """Giác tỷ lệ `r` trong bàn cắt, không vừa thì trả None. Chiều dài bàn do phần mềm tự đề xuất (`tu_dai`) thì được
+    tăng gấp đôi tới khi vừa; xếp mọi chi tiết nối đuôi nhau, cách nhau một khe, luôn vừa nên đó là mức dừng.
+    Trả về cả cấu hình đã dùng."""
+    tran = sum(n * c.so_luong * (max(x for x, _ in c.hinh) + cfg.bien_khe) for n, co in zip(r, cfg.sizes) for c in rap[co])
+    while True:
+        sd = giac_co_quy_tac(rap, r, cfg)
+        if sd.vi_tri and sd.dai <= cfg.dai_toi_da:
+            return sd, cfg
+        if not tu_dai or cfg.dai_toi_da > tran:
+            return None, cfg
+        cfg = dataclasses.replace(cfg, dai_toi_da=2 * cfg.dai_toi_da)
 
 
 def _toi_uu_de(
@@ -469,26 +497,47 @@ def _toi_uu_de(
 
     Bớt số bộ không bao giờ phạm giới hạn: số bộ người dùng nhập là số nhiều nhất. Mỗi lần bớt phải tính lại số lớp
     (chỉ khi tự đề xuất) và số bàn, nếu không sức chứa tụt dưới đơn hàng. Có `ty_le` thì số bộ do người dùng chọn:
-    giác đúng một sơ đồ đó, không bớt. Trả về cả cấu hình đã dùng.
+    giác đúng một sơ đồ đó, không bớt. Vẫn không ra kế hoạch thì cho mỗi cỡ thêm một sơ đồ một bộ và nới số bàn: xếp
+    vừa bàn là chắc chắn cắt đủ đơn. Không nới sẵn từ đầu để đơn bình thường vẫn chọn kế hoạch như cũ.
+    Trả về cả cấu hình đã dùng.
     """
+    tu_dai = gioi_han["dai_toi_da"]["de_xuat"]
     if ty_le:
         r = tuple(ty_le[co] for co in cfg.sizes)
-        sd = giac_co_quy_tac(rap, r, cfg)
-        if not sd.vi_tri:
+        sd, cfg = _giac_vua_ban(rap, r, cfg, tu_dai)
+        if sd is None:
             raise LoiYeuCau(f"{sum(r)} bộ này không xếp vừa bàn cắt {cfg.dai_toi_da:g} mm. Hãy bớt số bộ, tăng chiều dài "
                             "bàn cắt hoặc số giây mỗi sơ đồ")
         return ({r: (1, 1)}, {r: sd}, True), cfg
     lop_nhap = None if gioi_han["lop_toi_da"]["de_xuat"] else cfg.lop_toi_da
+    da_giac: dict[TyLe, SoDo] = {}
     while True:
         try:
-            return toi_uu(rap, cfg, uu_tien, in_ra=lambda _s: None), cfg
+            ke_hoach, da_giac, xong = toi_uu(rap, cfg, uu_tien, in_ra=lambda _s: None)
+            if ke_hoach:
+                return (ke_hoach, da_giac, xong), cfg
+            break
         except KhongXepVua:
             if cfg.ao_toi_da == 1:
-                raise LoiYeuCau(f"Một bộ cũng không xếp vừa bàn cắt {cfg.dai_toi_da:g} mm. Hãy tăng chiều dài bàn cắt "
-                                "hoặc số giây mỗi sơ đồ") from None
+                break
             bo = int(cfg.ao_toi_da * 0.8)
             lop, ban = lop_va_ban(cfg.don_hang, bo, lop_nhap)
             cfg = dataclasses.replace(cfg, ao_toi_da=bo, lop_toi_da=lop, ban_toi_da=ban)
+        except TimeoutError:  # bộ chọn kế hoạch hết giờ, thường do máy đang tải nặng
+            break
+
+    for co in cfg.sizes:
+        r = tuple(int(co == x) for x in cfg.sizes)
+        sd = da_giac.get(r)
+        if sd is None or not sd.vi_tri or sd.dai > cfg.dai_toi_da:
+            sd, cfg = _giac_vua_ban(rap, r, cfg, tu_dai)
+        if sd is None:
+            raise LoiYeuCau(f"Một bộ cỡ {co} không xếp vừa bàn cắt {cfg.dai_toi_da:g} mm. Hãy tăng chiều dài bàn cắt "
+                            "hoặc số giây mỗi sơ đồ")
+        da_giac[r] = sd
+    cfg = dataclasses.replace(cfg, ban_toi_da=max(cfg.ban_toi_da, sum(-(-n // cfg.lop_toi_da) for n in cfg.don_hang.values())))
+    dai = {r: sd.dai for r, sd in da_giac.items() if sd.vi_tri and sd.dai <= cfg.dai_toi_da}
+    return (chon_ke_hoach(dai, cfg, uu_tien), da_giac, False), cfg
 
 
 def _liet_ke_de() -> list[str]:
@@ -512,10 +561,31 @@ def _xu_ly_doc_de(payload: Mapping[str, Any]) -> dict[str, Any]:
         "tong_san_pham": de.tong_san_pham,
         "so_manh_mot_bo": {co: sum(c.so_luong for c in ds) for co, ds in de.rap.items()},
         "m2_mot_bo": {co: round(de.dien_tich_bo(co) / 1e6, 4) for co in de.rap},
-        "met_vai_toi_thieu": round(de.dien_tich_bo_tb * de.tong_san_pham / de.W / 1000, 2),
+        "met_vai_toi_thieu": round(de.dien_tich_bo_tb() * de.tong_san_pham / de.W / 1000, 2),
         "ten_chi_tiet": ten,
         "ty_le_goi_y": goi_y_ty_le(de.don_hang, min(moi["ao_toi_da"], de.tong_san_pham)),
     }
+
+
+def _xu_ly_hinh_dau_vao(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """Xử lý `POST /api/hinh-dau-vao`: hình các chi tiết đúng như máy chủ đọc được từ file đề hoặc DXF, chưa giác."""
+    _, cfg, _, rap, ten_rap, _ = _doc_dau_vao(payload)
+
+    def tron(pts: Sequence[Sequence[float]]) -> list[list[float]]:
+        return [[round(float(x), 3), round(float(y), 3)] for x, y in pts]
+
+    return {"ten_rap": ten_rap, "kho_vai": cfg.kho_vai, "co": [{
+        "ten": co,
+        "dat": cfg.don_hang[co],
+        "chi_tiet": [{
+            "ten": c.ten,
+            "so_luong": c.so_luong,
+            "m2": round(dien_tich_hinh(c.hinh) / 1e6, 6),
+            "dinh": tron(c.hinh),
+            "net": [tron(d) for d in (*c.duong_noi_bo, *c.duong_may, *c.dau_bam_net)],
+            "dau": tron((*c.dau_bam, *c.dau_dui)),
+        } for c in rap[co]],
+    } for co in cfg.sizes]}
 
 
 def _xu_ly_xuat_de(payload: Mapping[str, Any], kho_phien: KhoPhien) -> tuple[bytes, str]:
@@ -1000,9 +1070,14 @@ def _xu_ly_precosting(payload: Mapping[str, Any]) -> dict[str, Any]:
 def _xu_ly_pareto(payload: Mapping[str, Any]) -> dict[str, Any]:
     """Xử lý `POST /api/pareto`: so 3 mục tiêu ít vải / rẻ nhất / ít bàn trên cùng một đơn."""
     giay = _doc_giay(payload, "giay_moi_muc_tieu", *GIAY_PARETO)
-    _, cfg_goc, _, rap, ten_rap, _ = _doc_dau_vao(payload)
+    _, cfg_goc, _, rap, ten_rap, de = _doc_dau_vao(payload)
     ham = _ham_bat_buoc("giac.erp", "chay_pareto_ba_muc_tieu")
-    return {**_goi_bo_giac(ham, rap, cfg_goc, giay_moi_muc_tieu=giay), "ten_rap": ten_rap}
+    kem = {}
+    if de is not None:  # cùng cách tự bớt số bộ với /api/plan
+        if de["ty_le"]:
+            raise LoiYeuCau("So 3 mục tiêu chỉ dùng cho kế hoạch cả đơn")
+        kem["ham_toi_uu"] = lambda r, c, muc_tieu: _toi_uu_de(r, c, muc_tieu, de["gioi_han"])
+    return {**_goi_bo_giac(ham, rap, cfg_goc, giay_moi_muc_tieu=giay, **kem), "ten_rap": ten_rap}
 
 
 def _xu_ly_sua_so_do(payload: Mapping[str, Any], kho_phien: KhoPhien, *, khoa_manh: bool) -> dict[str, Any]:
@@ -1849,6 +1924,7 @@ def tao_bao_cao_html(
         f'<header><div><h1>Báo cáo sản xuất: {_chu(ten_rap)}</h1><dl>'
         f"<dt>Canh sợi</dt><dd>{_chu(canh_soi)}</dd>"
         f"<dt>Khổ vải</dt><dd>{_so_vn(float(cfg.kho_vai), 0, 'mm')}</dd>"
+        f"<dt>Khe giữa các chi tiết</dt><dd>{'được chạm nhau' if cfg.bien_khe <= KHE_CHAM else 'từ ' + f'{cfg.bien_khe:g}'.replace('.', ',') + ' mm'}</dd>"
         f'<dt>Số áo đặt / cắt</dt><dd>{_so_vn(erp["tong_ao_dat"], 0)} / {_so_vn(erp["tong_ao_cat"], 0)}</dd>'
         f"<dt>Ngày giờ xuất</dt><dd>{(thoi_diem or datetime.now()).strftime('%d/%m/%Y %H:%M:%S')}</dd>"
         f'<dt>Mã lưu vết SHA-256</dt><dd class="ma">{_chu((erp.get("luu_vet") or {}).get("hash_tong"))}</dd>'
@@ -2033,6 +2109,8 @@ class GiacRequestHandler(BaseHTTPRequestHandler):
                 self._api_plan()
             elif path == "/api/de":
                 self._gui_json(HTTPStatus.OK, _xu_ly_doc_de(self._doc_json()))
+            elif path == "/api/hinh-dau-vao":
+                self._gui_json(HTTPStatus.OK, _xu_ly_hinh_dau_vao(self._doc_json()))
             elif path == "/api/plan/multi-roll":
                 self._api_plan_multi_roll()
             elif path == "/api/plan/multi-fabric":
@@ -2155,7 +2233,9 @@ class GiacRequestHandler(BaseHTTPRequestHandler):
 
         kq_kiem = kiem_so_do_chi_tiet(phien.rap_cat, sd_moi, phien.cfg_chay)
 
-        luu_vao_phien = payload.get("luu_vao_phien", True)
+        luu_vao_phien = bool(payload.get("luu_vao_phien", True))
+        if payload.get("chi_luu_khi_hop_le") is True and not kq_kiem["hop_le"]:
+            luu_vao_phien = False  # trang web sẽ trả sơ đồ về bản hợp lệ đang có trong phiên
         with phien.lock:
             da_giac_moi = dict(phien.da_giac)
             da_giac_moi[ty_le] = sd_moi
@@ -2184,6 +2264,7 @@ class GiacRequestHandler(BaseHTTPRequestHandler):
             "hieu_suat": round(float(sd_moi.hieu_suat), 6),
             "hieu_suat_pct": round(float(sd_moi.hieu_suat) * 100.0, 2),
             "hop_le": kq_kiem["hop_le"],
+            "da_luu": luu_vao_phien,
             "min_gap_mm": round(kq_kiem["min_gap_mm"], 6) if kq_kiem["min_gap_mm"] is not None else None,
             "loi": kq_kiem["loi"],
             "bad_placements": kq_kiem["bad_placements"],

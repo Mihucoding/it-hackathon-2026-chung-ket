@@ -14,7 +14,14 @@ sh scripts/chay_demo.sh      # biên dịch lõi C++ nếu chưa có, rồi mở
 ```
 
 Mở http://127.0.0.1:8765, chọn file đề `.json` và bấm **Chạy chia đơn & giác**. Đổi cổng: `PORT=9000 sh scripts/chay_demo.sh`.
-Để sẵn các file đề trong `giac_so_do/du_lieu_de/` thì web hiện danh sách để chọn. Thư mục này không đưa lên repo.
+
+Để có sẵn 11 file đề của Ban Tổ chức, chạy một lần trong `giac_so_do/`:
+
+```bash
+git clone https://github.com/miqua2308/dataset-FinalHackathon.git du_lieu_de
+```
+
+Web sẽ mở sẵn file đầu tiên, điền sẵn các giới hạn và hiện danh sách để đổi đề. Thư mục này không đưa lên repo.
 
 Sửa mã C++ xong phải biên dịch lại. Đứng ở thư mục gốc của repo và chạy `sh solver_cpp/build.sh`.
 
@@ -22,7 +29,8 @@ Sửa mã C++ xong phải biên dịch lại. Đứng ở thư mục gốc của
 
 Đường dẫn trong mục này tính từ `giac_so_do/`.
 
-1. **Đọc đề** (`giac/doc_de.py`): kiểm file, báo cỡ thiếu chi tiết, đề xuất số lớp, số bộ và chiều dài bàn cắt cho ô để trống.
+1. **Đọc đề** (`giac/doc_de.py`): kiểm file, báo cỡ thiếu chi tiết, số lượng lệch giữa các cỡ và đường biên tự cắt; đề xuất số lớp, số bộ
+   và chiều dài bàn cắt cho ô để trống.
 2. **Lập kế hoạch** (`giac/vong_lap.py`, `giac/ke_hoach.py`): chọn các sơ đồ và số lớp để cắt đúng số lượng từng cỡ, bằng CP-SAT và GLOP của OR-Tools.
    Giác thử, lấy chiều dài thật, chọn lại, đến khi kế hoạch không tốt hơn hoặc hết lượt thử.
 3. **Giác từng sơ đồ** (`giac/giac.py`, `giac/quy_tac.py`): gọi lõi C++ `nest`. Lõi thứ hai `nest_giac` lo góc riêng từng chi tiết, khóa mảnh, nén chặt,
@@ -33,6 +41,8 @@ Sửa mã C++ xong phải biên dịch lại. Đứng ở thư mục gốc của
    (`markers`, `placements`). Trang kiểm lại toàn bộ trước khi xuất, còn lỗi thì không xuất.
 
 Ngoài kế hoạch cả đơn, web giác được riêng một sơ đồ theo số bộ từng cỡ do người dùng nhập.
+Trước khi chạy, nút **Xem hình chi tiết** vẽ các chi tiết phần mềm đọc được từ file, theo từng cỡ hoặc chồng mọi cỡ, kèm kích thước, diện tích
+và số lượng.
 
 ## Phần tự động và quyền quyết định của người dùng
 
@@ -40,7 +50,13 @@ Ngoài kế hoạch cả đơn, web giác được riêng một sơ đồ theo s
 - Để chọn sơ đồ đáng giác thử, phần mềm ước lượng hiệu suất bằng hồi quy Ridge, học từ các sơ đồ vừa giác trong chính lượt chạy.
   Chiều dài và hiệu suất trong kết quả là số đo từ sơ đồ đã giác, không phải số ước lượng.
 - Ô giới hạn để trống được điền bằng giá trị phần mềm đề xuất. Người dùng nhập đè được cả ba ô.
+- Số bộ cần cắt của từng cỡ lấy từ file và sửa được ngay trong bảng. Khi đã sửa, trang ghi rõ chỗ khác và tên file kết quả có thêm
+  "đã sửa số bộ", vì kết quả không còn khớp `order` của đề gốc.
+- Khe giữa các chi tiết mặc định là 0 mm, tức được chạm nhau như đề. Người dùng đặt được từ 0 đến 20 mm; sơ đồ, sửa tay và file kết quả
+  đều được kiểm theo khe này. Không tính khoảng cách tới mép vải.
 - Người dùng chọn chiều hướng và thời gian tính, kéo hoặc xoay từng mảnh, khóa mảnh rồi giác lại phần còn lại.
+- Mỗi lần dời mảnh, máy chủ kiểm lại cả sơ đồ. Hợp lệ thì lưu thành một bản trong lịch sử (tối đa 50 bản mỗi sơ đồ), không hợp lệ thì
+  mảnh tự về bản hợp lệ gần nhất. Có nút **Hoàn tác** (Ctrl+Z), **Làm lại** (Ctrl+Shift+Z) và **Đặt lại gốc** để về bố cục phần mềm đã giác.
 - Hai lõi C++ có kèm mô hình học máy LightGBM từ Vòng loại để gợi ý góc đặt mảnh. Khi chạy file đề trên web, cả ba chế độ hướng
   đều không dùng mô hình này.
 
@@ -62,7 +78,7 @@ tests/stress/        đề khó để thử lõi giác
 
 Sản phẩm phát triển tiếp từ mã đội đã công khai ngày 25/12/2026: hai lõi giác C++, phần chia đơn hàng, web nhập rập DXF.
 Làm mới trong giờ thi: đọc đề chung kết, đề xuất giới hạn, nối ba chế độ hướng và góc riêng của đề vào bộ giác có sẵn,
-cho chi tiết chạm nhau, tự bớt số bộ khi sơ đồ không vừa bàn cắt, giác một sơ đồ theo tỷ lệ, bảng chỉ tiêu, xuất file kết quả và giao diện tương ứng.
+cho chi tiết chạm nhau hoặc cách nhau một khe do người dùng đặt, tự bớt số bộ khi sơ đồ không vừa bàn cắt, tự thêm sơ đồ một bộ khi chưa ghép đủ đơn, xem hình chi tiết đầu vào, giác một sơ đồ theo tỷ lệ, bảng chỉ tiêu, xuất file kết quả, lịch sử sửa tay và giao diện tương ứng.
 
 Nguồn, commit và lệnh xem từng dòng khác nhau: [MA_CO_SAN.md](MA_CO_SAN.md). Công cụ AI: [AI_USAGE.md](AI_USAGE.md).
 

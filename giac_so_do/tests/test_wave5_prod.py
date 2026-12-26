@@ -155,8 +155,9 @@ class TestGoiDemo(unittest.TestCase):
 
     def test_css(self) -> None:
         css = self._doc("web/static/style.css")
-        self.assertRegex(css, r"\.panel-left\s*\{[^}]*padding-bottom: 16px;")
-        self.assertRegex(css, r"\.sticky-actions\s*\{[^}]*bottom: 6px;[^}]*margin-bottom: 4px;")
+        # Chỉ phần thẻ cuộn, nút Chạy nằm ngoài vùng cuộn nên không che ô nhập nào
+        self.assertRegex(css, r"\.panel-left form > \[data-nguon\]\s*\{[^}]*min-height: 0;[^}]*overflow-y: auto;")
+        self.assertRegex(css, r"\.sticky-actions\s*\{[^}]*flex-shrink: 0;")
         self.assertRegex(css, r"#pareto-body td:first-child\s*\{[^}]*white-space: nowrap;[^}]*min-width: 132px;")
         self.assertRegex(css[css.index("@media (max-width: 480px)"):], r"\.svg-viewport\s*\{[^}]*min-height: 180px;")
 

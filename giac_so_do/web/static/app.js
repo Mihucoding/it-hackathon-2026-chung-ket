@@ -22,8 +22,11 @@
     nguon: "de", // "de": file đề chung kết; "dxf": rập DXF của xưởng
     de: null, // nội dung file đề đã đọc
     deTen: null,
+    donGoc: null, // {cỡ: số bộ cần cắt} đúng như trong file, để so khi người dùng sửa
     deSeq: 0,
     viec: "ca_don", // "ca_don": kế hoạch cả đơn; "ty_le": giác một sơ đồ theo số bộ người dùng chọn
+    khungHinh: null,
+    hinhVao: null, // hình các chi tiết đọc từ file đầu vào, cho khung xem hình
     tyLeGoiY: null, // số bộ từng cỡ phần mềm gợi ý cho đề đang mở
     kqDe: false, // kết quả đang hiện có phải của file đề không
     giayTinh: null, // từ lúc bấm Chạy đến khi có kết quả
@@ -42,7 +45,9 @@
     lastPareto: null, // {chuKy, data}
     lastMultiRoll: null, // {chuKy, data}
     drag: null,
-    recheckSeq: 0,
+    dangKiem: null, // Promise của lần kiểm đang chờ máy chủ; trong lúc đó chưa nhận thao tác sửa tiếp
+    henRecheck: null, // hẹn kiểm sau khi ngừng bấm phím mũi tên
+    henAnBao: null,
     cnc: null,
     cncSeq: 0,
     busy: false,
@@ -59,7 +64,8 @@
 
   function fmtNum(v, digits = 2) {
     if (v === null || v === undefined || Number.isNaN(v)) return "—";
-    return Number(v).toLocaleString("vi-VN", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    const tron = Number(Number(v).toFixed(digits)) || 0; // không để lọt "-0,00"
+    return tron.toLocaleString("vi-VN", { minimumFractionDigits: digits, maximumFractionDigits: digits });
   }
 
   function sizeColor(size) {
@@ -83,7 +89,7 @@
     return hinhGoc.map(([x, y]) => [c * x - s * y + tx, s * x + c * y + ty]);
   }
 
-  function tamHopBao(pts) {
+  function hopBao(pts) {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const [x, y] of pts) {
       if (x < x0) x0 = x;
@@ -91,6 +97,11 @@
       if (x > x1) x1 = x;
       if (y > y1) y1 = y;
     }
+    return [x0, y0, x1, y1];
+  }
+
+  function tamHopBao(pts) {
+    const [x0, y0, x1, y1] = hopBao(pts);
     return [(x0 + x1) / 2, (y0 + y1) / 2];
   }
 
@@ -110,8 +121,8 @@
     const row = document.createElement("div");
     row.className = "size-row";
     row.innerHTML = `
-      <input type="text" class="sz-name" placeholder="Tên size" value="${escapeAttr(size)}" required />
-      <input type="number" class="sz-qty" placeholder="Số áo" min="1" step="1" value="${Number(qty) || 1}" required />
+      <input type="text" class="sz-name" aria-label="Tên size" placeholder="Tên size" value="${escapeAttr(size)}" required />
+      <input type="number" class="sz-qty" aria-label="Số áo" placeholder="Số áo" min="1" step="1" value="${Number(qty) || 1}" required />
       <button type="button" class="btn-remove-size" aria-label="Xóa size" data-chu-thich="Bỏ cỡ này khỏi đơn hàng.">&times;</button>
     `;
     row.querySelector(".sz-qty").addEventListener("input", updateTotalOrder);
@@ -277,6 +288,7 @@
     }
     // Ô bắt buộc của nguồn đang ẩn không được chặn nút Chạy; máy chủ vẫn kiểm mọi giá trị
     $("plan-form").noValidate = nguon === "de";
+    for (const o of document.querySelectorAll('[data-nguon="de"] input')) o.disabled = nguon !== "de";
     setFormError("");
     capNhatPhanTheoLoai();
   }
@@ -366,9 +378,41 @@
     }
   }
 
+  // Số bộ cần cắt của từng cỡ đang ghi trong bảng; ô để trống lấy lại số trong file
+  function docDon() {
+    const don = {};
+    for (const o of $("de-tom-tat").querySelectorAll("input")) {
+      const n = o.value.trim() === "" ? state.donGoc[o.dataset.co] : Number(o.value);
+      if (o.validity.badInput || !Number.isInteger(n) || n < 0) {
+        throw new Error(`Số bộ cần cắt của cỡ ${o.dataset.co} phải là số nguyên từ 0 trở lên.`);
+      }
+      don[o.dataset.co] = n;
+    }
+    return don;
+  }
+
+  function donDaSua() {
+    if (!state.de || !state.donGoc) return [];
+    return Object.entries(state.donGoc).filter(([co, n]) => state.de.order[co] !== n)
+      .map(([co, n]) => `${co} ${n.toLocaleString("vi-VN")} → ${state.de.order[co].toLocaleString("vi-VN")}`);
+  }
+
+  // Thay đơn hàng của đề đang mở. File kết quả tính theo số mới nên phải nói rõ là khác đề gốc
+  function doiDon(don) {
+    state.de = { ...state.de, order: don };
+    const sua = donDaSua();
+    $("de-don-da-sua").classList.toggle("hidden", !sua.length);
+    $("de-don-da-sua-chu").textContent = sua.length
+      ? `Đã đổi so với file: ${sua.join(", ")}. File kết quả sẽ theo số mới, không khớp đơn hàng của đề gốc.` : "";
+  }
+
   function payloadTuDe() {
     if (!state.de) throw new Error("Hãy chọn file đề .json trước.");
-    const payload = { de: state.de, ten_file: state.deTen, huong: $("de-huong").value };
+    docDon(); // có ô sai thì báo, không lặng lẽ chạy bằng số cũ
+    const ten = donDaSua().length ? `${state.deTen.replace(/\.json$/i, "")} (đã sửa số bộ).json` : state.deTen;
+    const khe = $("de-khe");
+    if (!khe.validity.valid) throw new Error("Khe giữa các chi tiết phải từ 0 đến 20 mm.");
+    const payload = { de: state.de, ten_file: ten, huong: $("de-huong").value, khe: Number(khe.value) };
     for (const [khoa, [id]] of Object.entries(O_GIOI_HAN)) {
       const o = $(id);
       if (o.validity.badInput) throw new Error(`${o.labels[0].textContent}: hãy nhập số hoặc để trống.`);
@@ -390,19 +434,41 @@
     return payload;
   }
 
-  function veTomTatDe(tt) {
-    const hang = Object.entries(tt.don_hang).map(([co, n]) => `<tr><td>${escapeHtml(co)}</td><td>${n.toLocaleString("vi-VN")}</td>` +
-      `<td>${tt.so_manh_mot_bo[co]}</td><td>${fmtNum(tt.m2_mot_bo[co], 2)}</td></tr>`).join("");
-    $("de-tom-tat").innerHTML = `<table class="data-table"><thead><tr><th>Cỡ</th><th>Số lượng</th><th>Chi tiết/bộ</th><th>m²/bộ</th></tr></thead>` +
+  // Bảng đơn hàng chỉ dựng khi mở file; dựng lại lúc đang sửa sẽ làm mất con trỏ trong ô người dùng vừa bấm sang
+  function veBangDon(tt) {
+    const trongFile = Object.fromEntries(Object.entries(state.de.order).map(([co, n]) => [co.trim(), n]));
+    state.donGoc = { ...tt.don_hang, ...trongFile }; // máy chủ xếp thứ tự cỡ và bỏ cỡ đặt 0, cỡ đó vẫn cần một dòng
+    const don = Object.entries(state.donGoc);
+    const hang = don.map(([co, n]) => `<tr><td>${escapeHtml(co)}</td>` +
+      `<td><input type="number" min="0" step="1" value="${n}" /></td><td></td><td></td></tr>`).join("");
+    $("de-tom-tat").innerHTML = `<table class="data-table"><thead><tr><th>Cỡ</th><th>Số bộ cần cắt</th><th>Chi tiết/bộ</th><th>m²/bộ</th></tr></thead>` +
       `<tbody>${hang}</tbody></table>`;
+    $("de-tom-tat").querySelectorAll("input").forEach((o, i) => {
+      [o.dataset.co] = don[i];
+      o.setAttribute("aria-label", `Số bộ cần cắt cỡ ${don[i][0]}`);
+    });
     $("de-tom-tat").classList.remove("hidden");
+    doiDon({ ...state.donGoc });
+  }
+
+  function veTomTatDe(tt) {
+    for (const o of $("de-tom-tat").querySelectorAll("input")) {
+      const [, , manh, m2] = o.closest("tr").cells;
+      const co = o.dataset.co;
+      manh.textContent = tt.so_manh_mot_bo[co] ?? "—"; // cỡ không cắt thì máy chủ không tính
+      m2.textContent = co in tt.m2_mot_bo ? fmtNum(tt.m2_mot_bo[co], 2) : "—";
+    }
     $("de-file-status").textContent = `${state.deTen}: khổ vải ${tt.W.toLocaleString("vi-VN")} mm (cố định), ` +
       `${tt.tong_san_pham.toLocaleString("vi-VN")} sản phẩm, cần ít nhất ${fmtNum(tt.met_vai_toi_thieu, 1)} m vải.`;
     dienGioiHan(tt.gioi_han);
-    const thieu = Object.entries(tt.thieu_chi_tiet);
-    $("de-thieu").classList.toggle("hidden", !thieu.length);
-    $("de-thieu").textContent = thieu.length
-      ? `Bộ còn thiếu chi tiết. ${thieu.map(([co, ds]) => `Cỡ ${co} thiếu ${ds.join(", ")}`).join("; ")}.` : "";
+    const bao = [
+      ...Object.entries(tt.thieu_chi_tiet).map(([co, ds]) => `Cỡ ${co} thiếu chi tiết ${ds.join(", ")}`),
+      ...tt.canh_bao,
+    ];
+    $("de-thieu").classList.toggle("hidden", !bao.length);
+    $("de-thieu").innerHTML = bao.length
+      ? `<strong>Nên xem lại file đề.</strong> Phần mềm vẫn cắt theo đúng nội dung file.` +
+        `<ul>${bao.map((x) => `<li>${escapeHtml(x)}</li>`).join("")}</ul>` : "";
   }
 
   function veBangGoc(ten) {
@@ -433,9 +499,12 @@
       if (seq !== state.deSeq) return;
       if (!res.ok) throw new Error(tt.loi || `Lỗi máy chủ (${res.status})`);
       const doiGoiY = JSON.stringify(state.tyLeGoiY) !== JSON.stringify(tt.ty_le_goi_y);
+      const doiCo = Object.keys(state.tyLeGoiY || {}).join() !== Object.keys(tt.ty_le_goi_y).join();
+      const doiChiTiet = [...$("de-goc-bang").querySelectorAll("select")].map((s) => s.dataset.ten).join() !== tt.ten_chi_tiet.join();
       state.tyLeGoiY = tt.ty_le_goi_y;
-      if (fileMoi) veBangGoc(tt.ten_chi_tiet);
-      if (fileMoi || (doiGoiY && state.viec !== "ty_le")) veBangTyLe();
+      if (fileMoi) veBangDon(tt);
+      if (fileMoi || doiChiTiet) veBangGoc(tt.ten_chi_tiet);
+      if (fileMoi || doiCo || (doiGoiY && state.viec !== "ty_le")) veBangTyLe();
       veTomTatDe(tt);
       setFormError("");
     } catch (err) {
@@ -449,9 +518,12 @@
   function boFileDe(trangThai) {
     state.de = null;
     state.deTen = null;
+    state.donGoc = null;
     state.deSeq++;
     $("de-file-status").textContent = trangThai;
+    $("de-tom-tat").innerHTML = "";
     $("de-tom-tat").classList.add("hidden");
+    $("de-don-da-sua").classList.add("hidden");
     $("de-thieu").classList.add("hidden");
     $("de-goc-bang").innerHTML = "";
     for (const [id] of Object.values(O_GIOI_HAN)) {
@@ -474,7 +546,11 @@
       return;
     }
     await capNhatDe(true);
-    if (state.de && Object.values(O_GIOI_HAN).some(([id]) => !laDeXuat($(id)))) await capNhatDe();
+    // Khe và giới hạn tự nhập giữ nguyên khi đổi file, nên phải tính lại đề xuất (và báo lỗi nếu có) theo chúng
+    const khe = $("de-khe");
+    if (state.de && (Object.values(O_GIOI_HAN).some(([id]) => !laDeXuat($(id))) || !khe.validity.valid || Number(khe.value))) {
+      await capNhatDe();
+    }
   }
 
   async function napDeCoSan(ten) {
@@ -510,6 +586,82 @@
     await napDeCoSan(ten[0]);
   }
 
+  // --- Xem hình các chi tiết đầu vào, chưa giác. Lấy từ máy chủ để thấy đúng hình mà phần mềm sẽ cắt ---
+  async function xemHinhDauVao(nut) {
+    const de = state.nguon === "de";
+    setFormError("");
+    nut.disabled = true;
+    try {
+      if (de && !state.de) throw new Error("Hãy chọn file đề .json trước.");
+      const res = await fetch("/api/hinh-dau-vao", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(de ? { de: state.de, ten_file: state.deTen } : buildPayloadFromForm()),
+      });
+      const kq = await res.json();
+      if (!res.ok) throw new Error(kq.loi || `Lỗi máy chủ (${res.status})`);
+      state.hinhVao = kq;
+      $("hinh-co").replaceChildren(...kq.co.map((c, i) => new Option(c.ten, i)));
+      if (kq.co.length > 1) $("hinh-co").add(new Option("Chồng mọi cỡ", ""));
+      veHinhDauVao();
+      nut.disabled = false; // mở khung sau khi bật lại nút, để lúc đóng còn trả được tiêu điểm về nút
+      state.khungHinh.mo(nut, $("hinh-co"));
+    } catch (err) {
+      setFormError(err.message || String(err));
+    } finally {
+      nut.disabled = false;
+    }
+  }
+
+  // "967" khi mọi cỡ bằng nhau, "967–1.020" khi khác
+  function khoang(ds, le = 0) {
+    const [a, b] = [fmtNum(Math.min(...ds), le), fmtNum(Math.max(...ds), le)];
+    return a === b ? a : `${a}–${b}`;
+  }
+
+  function veHinhDauVao() {
+    const { co: dsCo, ten_rap: tenRap, kho_vai: kho } = state.hinhVao;
+    const chon = $("hinh-co").value; // rỗng là chồng mọi cỡ
+    const tatCa = dsCo.map((c, i) => ({ ...c, mau: PALETTE[i % PALETTE.length] }));
+    const xem = chon === "" ? tatCa : [tatCa[Number(chon)]];
+    const dsTen = [...new Set(dsCo.flatMap((c) => c.chi_tiet.map((ct) => ct.ten)))];
+
+    let tomTat = `${tenRap}: khổ vải ${fmtNum(kho, 0)} mm, ${dsCo.length} cỡ, ${dsTen.length} loại chi tiết.`;
+    if (xem.length === 1) {
+      const [c] = xem;
+      const tong = (f) => c.chi_tiet.reduce((t, ct) => t + f(ct) * ct.so_luong, 0);
+      tomTat += ` Cỡ ${c.ten}: cần cắt ${fmtNum(c.dat, 0)} bộ, mỗi bộ ${tong(() => 1)} mảnh, ${fmtNum(tong((ct) => ct.m2), 3)} m² vải.`;
+    }
+    $("hinh-tom-tat").textContent = `${tomTat} Chiều ngang của hình là chiều dài vải.`;
+    $("hinh-mau").innerHTML = xem.length < 2 ? "" : xem.map((c) => `<span class="legend-item">` +
+      `<span class="legend-swatch" style="background:${c.mau}"></span><span>${escapeHtml(c.ten)}</span></span>`).join("");
+
+    const o = dsTen.map((ten) => {
+      const ds = xem.flatMap((c) => c.chi_tiet.filter((ct) => ct.ten === ten).map((ct) => ({ ...ct, mau: c.mau, hop: hopBao(ct.dinh) })));
+      const thieu = xem.filter((c) => !c.chi_tiet.some((ct) => ct.ten === ten)).map((c) => c.ten);
+      return { ten, ds, thieu, dai: ds.map(({ hop }) => hop[2] - hop[0]), rong: ds.map(({ hop }) => hop[3] - hop[1]) };
+    });
+    const chung = $("hinh-cung-ty-le").checked && [Math.max(...o.flatMap((x) => x.dai)), Math.max(...o.flatMap((x) => x.rong))];
+    $("hinh-luoi").innerHTML = o.map(({ ten, ds, thieu, dai, rong }) => {
+      const loi = thieu.length ? `<span class="hinh-thieu">Cỡ ${escapeHtml(thieu.join(", "))} không có chi tiết này</span>` : "";
+      if (!ds.length) return `<figure><div class="hinh-trong"></div><figcaption><strong>${escapeHtml(ten)}</strong>${loi}</figcaption></figure>`;
+      const [w, h] = [Math.max(...dai), Math.max(...rong)];
+      const [kw, kh] = chung || [w, h];
+      const le = Math.max(kw, kh) * 0.03;
+      // Trục y của rập hướng lên, của SVG hướng xuống
+      const ve = ds.map((ct) => {
+        const diem = (pts) => pts.map(([x, y]) => `${(x - ct.hop[0]).toFixed(1)},${(h - y + ct.hop[1]).toFixed(1)}`).join(" ");
+        return `<g style="color:${ct.mau}"><polygon points="${diem(ct.dinh)}" />` +
+          ct.net.map((d) => `<polyline points="${diem(d)}" />`).join("") +
+          // Đoạn dài 0 với đầu tròn là một chấm, cỡ chấm không đổi theo độ phóng
+          ct.dau.map((d) => `<polyline class="dau" points="${diem([d, d])}" />`).join("") + `</g>`;
+      }).join("");
+      return `<figure><svg viewBox="${(w - kw) / 2 - le} ${(h - kh) / 2 - le} ${kw + 2 * le} ${kh + 2 * le}" role="img" ` +
+        `class="${ds.length > 1 ? "chong" : ""}" aria-label="Hình chi tiết ${escapeAttr(ten)}">${ve}</svg>` +
+        `<figcaption><strong>${escapeHtml(ten)}</strong><span>${khoang(dai)} × ${khoang(rong)} mm</span>` +
+        `<span>${khoang(ds.map((ct) => ct.so_luong))} mảnh mỗi bộ, ${khoang(ds.map((ct) => ct.m2), 4)} m²/mảnh</span>${loi}</figcaption></figure>`;
+    }).join("");
+  }
+
   function doiHuongDe() {
     const huong = $("de-huong").value;
     $("de-huong-mo-ta").textContent = HUONG_MO_TA[huong];
@@ -530,7 +682,31 @@
       });
       o.addEventListener("change", () => capNhatDe());
     }
+    $("de-tom-tat").addEventListener("input", () => {
+      try {
+        doiDon(docDon());
+      } catch (_) {
+        // đang gõ dở; rời ô hoặc bấm Chạy sẽ báo lỗi
+      }
+    });
+    $("de-tom-tat").addEventListener("change", (ev) => {
+      if (ev.target.value.trim() === "" && !ev.target.validity.badInput) ev.target.value = state.donGoc[ev.target.dataset.co];
+      capNhatDe();
+    });
+    $("btn-don-goc").addEventListener("click", () => {
+      for (const o of $("de-tom-tat").querySelectorAll("input")) o.value = state.donGoc[o.dataset.co];
+      doiDon({ ...state.donGoc });
+      capNhatDe();
+      kiemKetQuaCu();
+    });
     $("de-huong").addEventListener("change", doiHuongDe);
+    $("de-khe").addEventListener("change", (ev) => {
+      const o = ev.target;
+      if (o.value.trim() === "" && !o.validity.badInput) o.value = "0";
+      if (Number(o.value)) o.dataset.tuNhap = "1";
+      else delete o.dataset.tuNhap;
+      capNhatDe(); // báo ngay nếu ngoài khoảng cho phép, và tính lại giới hạn đề xuất
+    });
     for (const btn of document.querySelectorAll(".viec-btn")) btn.addEventListener("click", () => chonViec(btn.dataset.viecChon));
     $("de-ty-le").addEventListener("input", capNhatTongTyLe);
     $("btn-goi-y-ty-le").addEventListener("click", () => {
@@ -729,7 +905,14 @@
     $("ket-qua-cu").classList.toggle("hidden", !khac);
   }
 
+  // Mỗi lúc một lượt tính: lượt sau chồng lên thì kết quả và trạng thái nút của hai lượt lẫn vào nhau
+  function dangTinh() {
+    if (state.busy) setFormError("Đang tính, hãy đợi lượt này xong.");
+    return state.busy;
+  }
+
   async function runPlan(payload, tuForm = false) {
+    if (dangTinh()) return;
     setFormError("");
     $("ket-qua-cu").classList.add("hidden");
     const dungDongHo = batTienDo("Đang giác sơ đồ");
@@ -763,6 +946,10 @@
       state.gocChoPhep = data.goc_cho_phep || [0, 180];
       state.erp = data.erp;
       state.soDoList = data.so_do || [];
+      state.soDoList.forEach(lichSuCua); // bản đầu của mỗi sơ đồ là bố cục vừa giác
+      clearTimeout(state.henRecheck); // thao tác dở dang trên kết quả cũ
+      state.henRecheck = null;
+      state.drag = null;
       state.activeIndex = 0;
       state.selectedPieceIdx = null;
       state.zoom = 1.0;
@@ -776,6 +963,7 @@
       }
       $("kpi-solver").textContent = `Giác thử ${data.so_lan_giac} sơ đồ trong ${fmtNum(data.thoi_gian_s, 1)} giây`;
       $("cnc-status").classList.add("hidden");
+      baoSuaTay();
       $("snap-soc").checked = coLuoiSoc(activeSoDo());
       capNhatPhanTheoLoai();
       $("btn-xuat-de").disabled = !data.de || Boolean(data.de.ty_le);
@@ -798,6 +986,7 @@
   }
 
   async function runPreCosting() {
+    if (dangTinh()) return;
     setFormError("");
     let payload;
     try {
@@ -810,6 +999,7 @@
     }
     const btnPc = $("btn-precosting");
     const btnRun = $("btn-run");
+    state.busy = true;
     btnPc.disabled = true;
     btnPc.setAttribute("aria-busy", "true");
     btnRun.disabled = true;
@@ -824,7 +1014,8 @@
       const data = await res.json();
       if (!res.ok) throw new Error(data.loi || `Lỗi Pre-Costing (${res.status})`);
       state.preCosting = data;
-      if (data.erp) {
+      // Đang xem kết quả của đề thì giữ nguyên số liệu của nó; báo giá đã có thẻ riêng
+      if (data.erp && !(state.kqDe && state.soDoList.length)) {
         state.erp = data.erp;
         renderKPI();
         renderErpPanel();
@@ -834,6 +1025,8 @@
     } catch (err) {
       setFormError(err.message || String(err));
     } finally {
+      state.busy = false;
+      kiemKetQuaCu();
       btnPc.disabled = false;
       btnPc.removeAttribute("aria-busy");
       btnRun.disabled = false;
@@ -844,6 +1037,7 @@
 
   // --- So 3 mục tiêu (Pareto) ---
   async function runPareto() {
+    if (dangTinh()) return;
     setFormError("");
     let payload;
     try {
@@ -854,6 +1048,7 @@
     }
     const btn = $("btn-pareto");
     const nutKhac = [$("btn-run"), $("btn-precosting")];
+    state.busy = true;
     btn.disabled = true;
     btn.setAttribute("aria-busy", "true");
     btn.textContent = "Đang so 3 mục tiêu...";
@@ -873,6 +1068,9 @@
       setFormError(err.message || String(err));
     } finally {
       dungDongHo();
+      state.busy = false;
+      kiemKetQuaCu();
+      capNhatPhanTheoLoai(); // người dùng có thể đã đổi tab trong lúc chờ
       btn.disabled = false;
       btn.removeAttribute("aria-busy");
       btn.textContent = "So 3 mục tiêu (Pareto)";
@@ -914,6 +1112,7 @@
   function renderPreCosting(pc) {
     const card = $("precosting-card");
     card.classList.remove("hidden");
+    card.scrollIntoView({ block: "nearest" });
     const badge = $("precosting-badge");
     badge.className = pc.hop_le ? "badge badge-ok" : "badge badge-danger";
     badge.textContent = pc.hop_le
@@ -1232,6 +1431,7 @@
     btn.disabled = true;
     btn.textContent = "Đang đối chứng...";
     try {
+      await choKiemXong();
       const res = await fetch("/api/shadow-compare", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1300,7 +1500,7 @@
   }
 
   function duocSuaTay(sd, idx) {
-    return !state.markerBusy && !daKhoa(sd, idx);
+    return !state.markerBusy && !state.dangKiem && !daKhoa(sd, idx);
   }
 
   function togglePinSelected() {
@@ -1313,10 +1513,116 @@
     updateToolbarButtons();
   }
 
+  // Lịch sử sửa tay của từng sơ đồ: sd.lichSu là các bản đã kiểm hợp lệ, sd.buoc là bản đang dùng
+  const SO_BAN_LICH_SU = 50;
+  const SO_LIEU_SO_DO = ["dai_mm", "hieu_suat", "hieu_suat_pct", "hop_le", "min_gap_mm", "loi", "bad_placements", "phan_tich"];
+
+  function chupBan(nguon) {
+    return {
+      so_lieu: Object.fromEntries(SO_LIEU_SO_DO.map((k) => [k, nguon[k]])),
+      chi_tiet: nguon.chi_tiet.map((ct) => ({ ...ct })),
+      khoa: new Set(nguon.khoa),
+    };
+  }
+
+  function lichSuCua(sd) {
+    if (!sd.lichSu) {
+      sd.lichSu = [chupBan(sd)];
+      sd.buoc = 0;
+    }
+    return sd.lichSu;
+  }
+
+  function cungViTri(a, b) {
+    const lechGoc = ((a.goc - b.goc + 540) % 360) - 180; // máy chủ trả góc trong [0, 360)
+    return a.ma === b.ma && [lechGoc, a.tx - b.tx, a.ty - b.ty].every((d) => Math.abs(d) < 1e-6);
+  }
+
+  function cungBoCuc(ds1, ds2) {
+    return ds1.length === ds2.length && ds1.every((ct, i) => cungViTri(ct, ds2[i]));
+  }
+
+  // Bố cục đang hiện khác bản hợp lệ gần nhất: đang chờ kiểm, hoặc mảnh vừa xoay còn chạm mảnh khác
+  function chuaLuu(sd) {
+    return !cungBoCuc(sd.chi_tiet, lichSuCua(sd)[sd.buoc].chi_tiet);
+  }
+
+  // `suaTay`: thứ tự mảnh không đổi nên khi hoàn tác vẫn giữ các mảnh đang khóa
+  function themBan(sd, ban, suaTay) {
+    const ls = lichSuCua(sd);
+    if (cungBoCuc(ls[sd.buoc].chi_tiet, ban.chi_tiet)) return;
+    ls[sd.buoc].khoa = new Set(sd.khoa);
+    ls.splice(sd.buoc + 1, ls.length, { ...ban, suaTay });
+    if (ls.length > SO_BAN_LICH_SU) ls.shift();
+    sd.buoc = ls.length - 1;
+  }
+
+  function napBan(sd, ban) {
+    Object.assign(sd, ban.so_lieu);
+    sd.chi_tiet = ban.chi_tiet.map((ct) => ({ ...ct }));
+  }
+
+  function buocLichSu(huong) {
+    if (state.drag) return;
+    return choKiemXong(() => {
+      const sd = activeSoDo();
+      if (!sd || state.markerBusy || state.drag) return;
+      const ls = lichSuCua(sd);
+      const dangDo = chuaLuu(sd);
+      if (dangDo && huong > 0) return;
+      const buoc = dangDo ? sd.buoc : sd.buoc + huong; // còn dở dang thì bỏ phần dở dang trước
+      if (!ls[buoc]) return;
+      if (buoc !== sd.buoc) {
+        ls[sd.buoc].khoa = new Set(sd.khoa);
+        if (!ls[Math.max(buoc, sd.buoc)].suaTay) {
+          sd.khoa = new Set(ls[buoc].khoa);
+          state.selectedPieceIdx = null;
+        }
+        sd.buoc = buoc;
+      }
+      napBan(sd, ls[buoc]);
+      renderMarkerMeta();
+      renderSVG();
+      updateToolbarButtons();
+      triggerRecheck(); // lưu bản này vào phiên trên máy chủ
+    });
+  }
+
+  // Chờ lần kiểm đang dở, để thao tác sau và file xuất ra luôn dựa trên bố cục đã kiểm.
+  // `viec` chạy ngay khi hết chờ, nên nhiều thao tác bấm dồn vẫn lần lượt từng cái
+  async function choKiemXong(viec = () => {}) {
+    while (state.dangKiem || state.henRecheck) {
+      if (!state.dangKiem) triggerRecheck();
+      await state.dangKiem;
+    }
+    return viec();
+  }
+
   function baoTrangThai(kieu, noiDung) {
     const box = $("cnc-status");
     box.className = `alert alert-${kieu}`;
     box.textContent = noiDung;
+    if (kieu === "danger") box.scrollIntoView({ block: "nearest" }); // nằm dưới hình nên có thể ngoài màn
+  }
+
+  // Báo nổi trên sơ đồ, không đẩy sơ đồ lên xuống giữa hai lần kéo. Không có nội dung thì ẩn
+  function baoSuaTay(kieu, noiDung) {
+    const box = $("bao-sua-tay");
+    clearTimeout(state.henAnBao);
+    box.className = noiDung ? `alert alert-${kieu}` : "hidden";
+    box.textContent = noiDung || "";
+    if (noiDung) state.henAnBao = setTimeout(baoSuaTay, 7000);
+  }
+
+  function lyDoNgan(loi) {
+    const ten = (ma) => ma.replace("|", " cỡ ");
+    const cham = loi.match(/\(\d+\/(.+) - \d+\/(.+)\): /);
+    if (cham) return `${ten(cham[1])} chồng hoặc quá sát ${ten(cham[2])}.`;
+    const ngoai = loi.match(/\(set \d+, (.+)\): ra ngoài/);
+    if (ngoai) return `${ten(ngoai[1])} ra ngoài tấm vải.`;
+    const chieu = loi.match(/size (.+) vi phạm quy tắc cung_chieu_ao/);
+    if (chieu) return `cỡ ${chieu[1]} có bộ bị quay trái chiều, phải xoay đủ các chi tiết của bộ đó.`;
+    return loi.replace(/^\([\d, ]*\): /, "");
   }
 
   // Gửi sơ đồ đang xem lên bộ giác rồi thay bằng sơ đồ trả về
@@ -1343,8 +1649,10 @@
       const data = await res.json();
       if (sessionId !== state.sessionId) return; // đã chạy đơn khác trong lúc chờ
       if (!res.ok) throw new Error(data.loi || `Lỗi máy chủ (${res.status})`);
-      state.recheckSeq++; // phản hồi recheck cũ không được ghi đè sơ đồ mới
       data.so_do.khoa = new Set(data.chi_so_khoa || []);
+      themBan(sd, chupBan(data.so_do), false);
+      data.so_do.lichSu = sd.lichSu;
+      data.so_do.buoc = sd.buoc;
       state.soDoList[idx] = data.so_do;
       state.erp = data.erp;
       if (idx === state.activeIndex) state.selectedPieceIdx = null;
@@ -1361,25 +1669,29 @@
   }
 
   function runPinRenest() {
-    const sd = activeSoDo();
-    if (!sd || !sd.khoa || !sd.khoa.size) return;
-    const daiCu = sd.dai_mm;
-    suaSoDoTrenServer($("btn-pin-renest"), "/api/pin-renest", { chi_so_khoa: [...sd.khoa] },
-      `Đang giác phần còn lại, giữ ${sd.khoa.size} mảnh khóa...`,
-      (d) => `Đã giác phần còn lại, giữ nguyên ${d.so_manh_khoa} mảnh khóa. ` +
-        `Dài ${fmtNum(daiCu, 1)} → ${fmtNum(d.so_do.dai_mm, 1)} mm (${fmtNum(d.thoi_gian_giay, 1)} s).`);
+    return choKiemXong(() => {
+      const sd = activeSoDo();
+      if (!sd || !sd.khoa || !sd.khoa.size) return;
+      const daiCu = sd.dai_mm;
+      suaSoDoTrenServer($("btn-pin-renest"), "/api/pin-renest", { chi_so_khoa: [...sd.khoa] },
+        `Đang giác phần còn lại, giữ ${sd.khoa.size} mảnh khóa...`,
+        (d) => `Đã giác phần còn lại, giữ nguyên ${d.so_manh_khoa} mảnh khóa. ` +
+          `Dài ${fmtNum(daiCu, 1)} → ${fmtNum(d.so_do.dai_mm, 1)} mm (${fmtNum(d.thoi_gian_giay, 1)} s).`);
+    });
   }
 
   function runOptimizeMarker() {
-    const sd = activeSoDo();
-    if (!sd) return;
-    const soKhoa = sd.khoa ? sd.khoa.size : 0;
-    suaSoDoTrenServer($("btn-optimize-marker"), "/api/optimize-marker", {}, "Đang nén chặt sơ đồ...", (d) => {
-      const ketQua = d.rut_ngan_mm > 0.05 ? `rút ngắn ${fmtNum(d.rut_ngan_mm, 1)} mm`
-        : d.rut_ngan_mm < -0.05 ? `dài thêm ${fmtNum(-d.rut_ngan_mm, 1)} mm để hết lỗi khe`
-          : "sơ đồ đã chặt, không rút ngắn thêm được";
-      return `Nén chặt: ${ketQua}. Dài ${fmtNum(d.dai_truoc_mm, 1)} → ${fmtNum(d.dai_sau_mm, 1)} mm ` +
-        `(${fmtNum(d.thoi_gian_giay, 1)} s).` + (soKhoa ? ` Đã mở khóa ${soKhoa} mảnh vì nén dời mọi mảnh.` : "");
+    return choKiemXong(() => {
+      const sd = activeSoDo();
+      if (!sd) return;
+      const soKhoa = sd.khoa ? sd.khoa.size : 0;
+      suaSoDoTrenServer($("btn-optimize-marker"), "/api/optimize-marker", {}, "Đang nén chặt sơ đồ...", (d) => {
+        const ketQua = d.rut_ngan_mm > 0.05 ? `rút ngắn ${fmtNum(d.rut_ngan_mm, 1)} mm`
+          : d.rut_ngan_mm < -0.05 ? `dài thêm ${fmtNum(-d.rut_ngan_mm, 1)} mm để hết lỗi khe`
+            : "sơ đồ đã chặt, không rút ngắn thêm được";
+        return `Nén chặt: ${ketQua}. Dài ${fmtNum(d.dai_truoc_mm, 1)} → ${fmtNum(d.dai_sau_mm, 1)} mm ` +
+          `(${fmtNum(d.thoi_gian_giay, 1)} s).` + (soKhoa ? ` Đã mở khóa ${soKhoa} mảnh vì nén dời mọi mảnh.` : "");
+      });
     });
   }
 
@@ -1427,27 +1739,31 @@
       `lệch biên–giữa ${fmtNum(s.lech_bien_giua_pct, 1)}%${s.ghi_chu ? ` (${s.ghi_chu})` : ""}`).join("\n");
   }
 
-  async function triggerRecheck(options = {}) {
+  // Kiểm sơ đồ đang xem trên máy chủ rồi giữ lại, hoặc trả về bản hợp lệ gần nhất
+  function triggerRecheck(options = {}) {
+    clearTimeout(state.henRecheck);
+    state.henRecheck = null;
     const sd = activeSoDo();
     if (!state.sessionId || !sd) return;
-    const seq = ++state.recheckSeq;
     boDuongCnc(); // mảnh đã dời: đường cắt cũ không còn đúng
     $("cnc-status").classList.add("hidden"); // thông báo trước đó nói về sơ đồ chưa sửa
-    const body = {
-      session_id: state.sessionId,
-      so_do_index: state.activeIndex,
-      luu_vao_phien: true,
-    };
-    if (options.datLaiGoc) {
+    baoSuaTay();
+    const lan = guiKiem({ ...options, sd, idx: state.activeIndex, sessionId: state.sessionId }).finally(() => {
+      if (state.dangKiem === lan) state.dangKiem = null;
+    });
+    state.dangKiem = lan;
+  }
+
+  async function guiKiem({ sd, idx, sessionId, datLaiGoc, xoay }) {
+    const truoc = lichSuCua(sd)[sd.buoc];
+    const body = { session_id: sessionId, so_do_index: idx, luu_vao_phien: true };
+    if (datLaiGoc) {
       body.dat_lai_goc = true;
     } else {
-      body.vi_tri = sd.chi_tiet.map((ct) => ({
-        ma: ct.ma,
-        goc: ct.goc,
-        tx: ct.tx,
-        ty: ct.ty,
-      }));
+      body.vi_tri = sd.chi_tiet.map((ct) => ({ ma: ct.ma, goc: ct.goc, tx: ct.tx, ty: ct.ty }));
+      body.chi_luu_khi_hop_le = truoc.so_lieu.hop_le;
     }
+    let bao = null;
     try {
       const res = await fetch("/api/recheck", {
         method: "POST",
@@ -1456,43 +1772,40 @@
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.loi || `Lỗi recheck (${res.status})`);
-      if (seq !== state.recheckSeq) return; // bỏ qua phản hồi cũ
-
-      sd.dai_mm = data.dai_mm;
-      sd.hieu_suat = data.hieu_suat;
-      sd.hieu_suat_pct = data.hieu_suat_pct;
-      sd.hop_le = data.hop_le;
-      sd.min_gap_mm = data.min_gap_mm;
-      sd.loi = data.loi || [];
-      sd.bad_placements = data.bad_placements || [];
-      sd.phan_tich = data.phan_tich;
-      if (options.datLaiGoc && Array.isArray(data.chi_tiet)) {
+      if (sessionId !== state.sessionId) return; // đã chạy đơn khác trong lúc chờ
+      const ban = chupBan(data);
+      const lyDo = lyDoNgan((data.loi || [])[0] || "vị trí mới không hợp lệ.");
+      if (datLaiGoc) {
         // Bộ giác lại có thể đã đổi thứ tự mảnh: thay cả danh sách và bỏ khóa
-        sd.chi_tiet = data.chi_tiet;
+        themBan(sd, ban, false);
+        napBan(sd, ban);
         sd.khoa = new Set();
-      } else if (Array.isArray(data.chi_tiet)) {
-        // Giữ lại hinh_goc và cập nhật goc, tx, ty, vertices chính xác float64 từ server
-        for (let i = 0; i < data.chi_tiet.length; i++) {
-          const updated = data.chi_tiet[i];
-          if (sd.chi_tiet[i]) {
-            sd.chi_tiet[i].goc = updated.goc;
-            sd.chi_tiet[i].tx = updated.tx;
-            sd.chi_tiet[i].ty = updated.ty;
-            sd.chi_tiet[i].vertices = updated.vertices;
-          }
-        }
+        if (idx === state.activeIndex) state.selectedPieceIdx = null;
+      } else if (data.hop_le || !truoc.so_lieu.hop_le) {
+        // Bản trước đã lỗi sẵn thì không có gì để trả về: giữ để sửa dần
+        themBan(sd, ban, true);
+        napBan(sd, ban);
+      } else if (xoay) {
+        napBan(sd, ban);
+        bao = ["info", `Mảnh vừa xoay chưa hợp lệ nên chưa lưu: ${lyDo} Sửa tiếp hoặc bấm Hoàn tác.`];
+      } else {
+        napBan(sd, truoc);
+        bao = ["danger", `Đã trả về bản hợp lệ gần nhất: ${lyDo}`];
       }
-      if (data.erp) state.erp = data.erp;
-      renderKPI();
-      renderMarkerTabs();
-      renderMarkerMeta();
-      renderSVG();
-      renderErpPanel();
-      updateToolbarButtons();
-      loadCncPath();
+      if (data.da_luu && data.erp) state.erp = data.erp;
     } catch (err) {
-      showRecheckErrors([err.message || String(err)]);
+      if (sessionId !== state.sessionId) return;
+      if (!datLaiGoc) napBan(sd, truoc);
+      bao = ["danger", `Không kiểm được trên máy chủ (${err.message || err}). Sơ đồ đang ở bản hợp lệ gần nhất.`];
     }
+    renderKPI();
+    renderMarkerTabs();
+    renderMarkerMeta();
+    renderSVG();
+    renderErpPanel();
+    updateToolbarButtons();
+    loadCncPath();
+    if (bao) baoSuaTay(bao[0], (idx === state.activeIndex ? "" : `Sơ đồ ${idx + 1}: `) + bao[1]);
   }
 
   // --- Đường cắt CNC trước/sau tối ưu ---
@@ -1593,8 +1906,13 @@
   }
 
   async function exportMarker(fmt) {
+    await choKiemXong();
     const sd = activeSoDo();
     if (!state.sessionId || !sd) return;
+    if (chuaLuu(sd)) {
+      baoSuaTay("danger", "Chưa xuất: mảnh vừa xoay chưa hợp lệ. Sửa tiếp hoặc bấm Hoàn tác rồi xuất lại.");
+      return;
+    }
     try {
       const res = await fetch("/api/export", {
         method: "POST",
@@ -1620,11 +1938,8 @@
         const savedPct = res.headers.get("X-CNC-Air-Travel-Saved-Pct");
         const beforeMm = res.headers.get("X-CNC-Air-Travel-Before-Mm");
         const afterMm = res.headers.get("X-CNC-Air-Travel-After-Mm");
-        const cncBox = $("cnc-status");
         if (savedPct !== null) {
-          cncBox.classList.remove("hidden");
-          cncBox.textContent =
-            `Đã xuất ISO .cut — Tối ưu CNC giảm ${savedPct}% chạy không tải (${beforeMm || "—"} mm → ${afterMm || "—"} mm).`;
+          baoTrangThai("ok", `Đã xuất ISO .cut. Tối ưu CNC giảm ${savedPct}% chạy không tải (${beforeMm || "—"} mm → ${afterMm || "—"} mm).`);
         }
       }
       const disp = res.headers.get("Content-Disposition") || "";
@@ -1679,6 +1994,7 @@
     btn.setAttribute("aria-busy", "true");
     baoTrangThai("info", "Đang dựng báo cáo sản xuất...");
     try {
+      await choKiemXong();
       const body = goiBaoCao();
       const res = await fetch("/api/export-report", {
         method: "POST",
@@ -1734,9 +2050,12 @@
   function renderKPI() {
     const erp = state.erp;
     if (!erp) return;
+    // Báo giá nhanh không giác sơ đồ nào: không ghép số sơ đồ và vải thừa của kết quả cũ vào
+    const coSoDo = state.soDoList.length && erp !== (state.preCosting || {}).erp;
     $("kpi-vai").textContent = `${fmtNum(erp.tong_vai_m, 2)} m`;
-    $("kpi-dinh-muc").textContent = `Định mức: ${fmtNum(erp.dinh_muc_moi_ao_m, 3)} m/sản phẩm`;
-    $("kpi-ban").textContent = `${erp.so_ban} bàn`;
+    $("kpi-dinh-muc").textContent = `Định mức: ${fmtNum(erp.dinh_muc_moi_ao_m, 3)} m/sản phẩm` +
+      (coSoDo && state.kqDe ? `, thừa ${fmtNum(tinhChiTieu(state.soDoList).vai_thua_m, 1)} m` : "");
+    $("kpi-ban").textContent = `${coSoDo ? `${state.soDoList.length} sơ đồ, ` : ""}${erp.so_ban} bàn`;
     $("kpi-ao").textContent = `Cắt ${erp.tong_ao_cat}/${erp.tong_ao_dat} sản phẩm (dư ${fmtNum(erp.ty_le_cat_du_pct, 2)}%)`;
     $("kpi-chi-phi").textContent = fmtMoney(erp.tong_chi_phi_dong);
     $("kpi-cp-ao").textContent = `Chi phí/áo: ${fmtMoney(erp.chi_phi_moi_ao_dong)}`;
@@ -1755,6 +2074,8 @@
   }
 
   function chonSoDo(idx) {
+    if (state.henRecheck) triggerRecheck(); // kiểm nốt sơ đồ đang sửa trước khi chuyển
+    baoSuaTay();
     state.activeIndex = idx;
     state.selectedPieceIdx = null;
     boDuongCnc();
@@ -1853,6 +2174,7 @@
     const btn = $("btn-xuat-de");
     btn.disabled = true;
     try {
+      await choKiemXong();
       const res = await fetch("/api/export-de", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1885,6 +2207,7 @@
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "marker-tab" + (idx === state.activeIndex ? " active" : "");
+      btn.setAttribute("aria-pressed", String(idx === state.activeIndex));
       const ratioStr = Object.entries(sd.ty_le)
         .filter(([, n]) => n > 0)
         .map(([s, n]) => `${n}${s}`)
@@ -1909,10 +2232,10 @@
     $("meta-dai").textContent = `${fmtNum(sd.dai_mm, 1)} mm`;
     $("meta-hs").textContent = `${fmtNum(sd.hieu_suat_pct, 2)}%`;
     $("meta-kho").textContent = `${fmtNum(sd.kho_vai, 0)} mm`;
+    const yeuCau = sd.bien_khe <= 0.001 ? "cho phép chạm nhau"
+      : `yêu cầu ≥ ${sd.bien_khe.toLocaleString("vi-VN", { maximumFractionDigits: 4 })} mm`;
     $("meta-gap").textContent =
-      sd.min_gap_mm !== null && sd.min_gap_mm !== undefined
-        ? `${fmtNum(sd.min_gap_mm, 4)} mm (yêu cầu ≥ ${sd.bien_khe.toLocaleString("vi-VN", { maximumFractionDigits: 4 })} mm)`
-        : `— (≥ ${sd.bien_khe.toLocaleString("vi-VN", { maximumFractionDigits: 4 })} mm)`;
+      sd.min_gap_mm !== null && sd.min_gap_mm !== undefined ? `${fmtNum(sd.min_gap_mm, 4)} mm (${yeuCau})` : `— (${yeuCau})`;
 
     const badge = $("meta-badge");
     if (sd.hop_le) {
@@ -2208,7 +2531,9 @@
     const sd = activeSoDo();
     const svg = $("marker-svg");
     if (!sd || !svg) return;
+    if (state.henRecheck) triggerRecheck(); // mảnh vừa dời bằng phím phải được kiểm trước khi kéo mảnh khác
 
+    document.activeElement.blur(); // rời ô đang nhập để mũi tên và Ctrl+Z tác động vào mảnh
     state.selectedPieceIdx = idx;
     const ct = sd.chi_tiet[idx];
     const startSvg = clientToSvgPoint(svg, ev.clientX, ev.clientY);
@@ -2245,11 +2570,18 @@
     const dx = cur.x - state.drag.startSvg.x;
     const dy = -(cur.y - state.drag.startSvg.y); // SVG Y hướng xuống -> CAD Y hướng lên
     if (Math.hypot(dx, dy) > 0.2) state.drag.moved = true;
+    if (!state.drag.moved) return; // rung tay khi nhấp chọn: không dời mảnh
 
     const ct = sd.chi_tiet[state.drag.idx];
     ct.tx = state.drag.origTx + dx;
     ct.ty = state.drag.origTy + dy;
-    if (state.drag.moved && dangSnap(sd, ev)) [ct.tx, ct.ty] = hutLuoiSoc(sd, state.drag.idx, ct.tx, ct.ty);
+    const snap = dangSnap(sd, ev);
+    if (snap) [ct.tx, ct.ty] = hutLuoiSoc(sd, state.drag.idx, ct.tx, ct.ty);
+    // Chặn ở mép vải (bên phải để tự do): tay lệch vài px không làm mảnh ra ngoài khổ. Đang hút sọc thì lùi vào cả chu kỳ
+    const [x0, y0, , y1] = hopBao(dinhDat(ct.hinh_goc, ct.goc, ct.tx, ct.ty));
+    const lui = (thua, chuKy) => (thua < 1e-6 ? 0 : snap && chuKy > 0 ? Math.ceil(thua / chuKy) * chuKy : thua);
+    ct.tx += lui(-x0, sd.chu_ky_soc_x);
+    ct.ty += lui(-y0, sd.chu_ky_soc_y) - lui(y1 - sd.kho_vai, sd.chu_ky_soc_y);
     ct.vertices = dinhDat(ct.hinh_goc, ct.goc, ct.tx, ct.ty);
 
     const kho = sd.kho_vai;
@@ -2302,26 +2634,28 @@
     ct.vertices = dinhDat(ct.hinh_goc, ct.goc, ct.tx, ct.ty);
     renderSVG();
     updateToolbarButtons();
-    triggerRecheck();
+    triggerRecheck({ xoay: true });
   }
 
   function cycleAllowedAngle(direction) {
-    const sd = activeSoDo();
-    if (!sd || state.selectedPieceIdx === null) return;
-    const allowed = (sd.goc_cho_phep && sd.goc_cho_phep.length) ? sd.goc_cho_phep : state.gocChoPhep;
-    if (allowed.length <= 1) return;
-    const ct = sd.chi_tiet[state.selectedPieceIdx];
-    let bestIdx = 0;
-    let bestDiff = Infinity;
-    allowed.forEach((g, i) => {
-      const d = Math.abs((((ct.goc - g + 180) % 360) + 360) % 360 - 180);
-      if (d < bestDiff) {
-        bestDiff = d;
-        bestIdx = i;
-      }
+    return choKiemXong(() => {
+      const sd = activeSoDo();
+      if (!sd || state.selectedPieceIdx === null) return;
+      const allowed = (sd.goc_cho_phep && sd.goc_cho_phep.length) ? sd.goc_cho_phep : state.gocChoPhep;
+      if (allowed.length <= 1) return;
+      const ct = sd.chi_tiet[state.selectedPieceIdx];
+      let bestIdx = 0;
+      let bestDiff = Infinity;
+      allowed.forEach((g, i) => {
+        const d = Math.abs((((ct.goc - g + 180) % 360) + 360) % 360 - 180);
+        if (d < bestDiff) {
+          bestDiff = d;
+          bestIdx = i;
+        }
+      });
+      const nextIdx = (bestIdx + direction + allowed.length) % allowed.length;
+      rotateSelectedTo(allowed[nextIdx]);
     });
-    const nextIdx = (bestIdx + direction + allowed.length) % allowed.length;
-    rotateSelectedTo(allowed[nextIdx]);
   }
 
   function updateToolbarButtons() {
@@ -2338,6 +2672,11 @@
     $("btn-rot-minus").disabled = !(suaDuoc && allowTilt);
     $("btn-rot-plus").disabled = !(suaDuoc && allowTilt);
     $("btn-reset-marker").disabled = !hasMarker || state.markerBusy;
+    const soBan = hasMarker ? lichSuCua(sd).length : 0;
+    const dangDo = hasMarker && chuaLuu(sd);
+    $("btn-undo").disabled = !hasMarker || state.markerBusy || !(sd.buoc > 0 || dangDo);
+    $("btn-redo").disabled = !hasMarker || state.markerBusy || dangDo || sd.buoc >= soBan - 1;
+    $("lich-su-nhan").textContent = hasMarker ? `Bản ${sd.buoc + 1}/${soBan}` : "Bản —";
     $("snap-soc").disabled = !coLuoiSoc(sd);
     $("cnc-mode").disabled = !hasMarker;
     $("btn-pin-piece").disabled = !hasPiece || state.markerBusy;
@@ -2455,6 +2794,34 @@
       }, 120);
     });
     document.addEventListener("focusout", an);
+  }
+
+  // Khung nổi: Esc, nút Đóng hoặc bấm ra ngoài thì đóng; Tab không ra khỏi khung; đóng xong trả tiêu điểm về nút đã mở
+  function taoKhungNoi(khung) {
+    let nutMo = null;
+    const dangDong = () => khung.classList.contains("hidden");
+    const dong = () => {
+      if (dangDong()) return;
+      khung.classList.add("hidden");
+      nutMo.focus();
+    };
+    khung.querySelector(".modal-backdrop").addEventListener("click", dong);
+    khung.querySelector(".modal-head button").addEventListener("click", dong);
+    window.addEventListener("keydown", (ev) => {
+      if (dangDong()) return;
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        dong();
+      } else if (ev.key === "Tab") {
+        const ds = khung.querySelectorAll('button:not(:disabled), textarea:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])');
+        const [dau, cuoi] = [ds[0], ds[ds.length - 1]];
+        if (document.activeElement === (ev.shiftKey ? dau : cuoi)) {
+          ev.preventDefault();
+          (ev.shiftKey ? cuoi : dau).focus();
+        }
+      }
+    });
+    return { dong, mo(nut, tieuDiem) { nutMo = nut; khung.classList.remove("hidden"); tieuDiem.focus(); } };
   }
 
   function initEvents() {
@@ -2609,15 +2976,25 @@
     svg.addEventListener("pointercancel", onSvgPointerUp);
 
     // Xoay & đặt lại
-    $("btn-rot-180").addEventListener("click", () => {
+    $("btn-rot-180").addEventListener("click", () => choKiemXong(() => {
       const sd = activeSoDo();
       if (!sd || state.selectedPieceIdx === null) return;
       const cur = sd.chi_tiet[state.selectedPieceIdx].goc;
       rotateSelectedTo(cur + 180);
-    });
+    }));
     $("btn-rot-minus").addEventListener("click", () => cycleAllowedAngle(-1));
     $("btn-rot-plus").addEventListener("click", () => cycleAllowedAngle(1));
-    $("btn-reset-marker").addEventListener("click", () => triggerRecheck({ datLaiGoc: true }));
+    $("btn-reset-marker").addEventListener("click", () => choKiemXong(() => triggerRecheck({ datLaiGoc: true })));
+    $("btn-undo").addEventListener("click", () => buocLichSu(-1));
+    $("btn-redo").addEventListener("click", () => buocLichSu(1));
+    window.addEventListener("keydown", (ev) => {
+      if (!(ev.ctrlKey || ev.metaKey) || ev.altKey || !state.soDoList.length) return;
+      if (ev.target.closest && ev.target.closest("input:not([type=checkbox]), textarea, select, .modal")) return; // để ô nhập tự hoàn tác
+      const phim = ev.key.toLowerCase();
+      if (phim !== "z" && phim !== "y") return;
+      ev.preventDefault();
+      buocLichSu(phim === "y" || ev.shiftKey ? 1 : -1);
+    });
 
     // Khóa mảnh, giác phần còn lại, nén chặt, điểm nối vải, Pareto
     $("btn-pin-piece").addEventListener("click", togglePinSelected);
@@ -2647,8 +3024,8 @@
     });
 
     // Phím mũi tên dời mảnh đang chọn (1 mm hoặc 10 mm khi giữ Shift)
-    window.addEventListener("keydown", (ev) => {
-      if (state.selectedPieceIdx === null) return;
+    window.addEventListener("keydown", async (ev) => {
+      if (state.selectedPieceIdx === null || state.drag) return;
       const tag = (ev.target && ev.target.tagName || "").toLowerCase();
       if (tag === "input" || tag === "textarea" || tag === "select") return;
       const step = ev.shiftKey ? 10 : 1;
@@ -2660,8 +3037,9 @@
       else return;
 
       ev.preventDefault();
+      while (state.dangKiem) await state.dangKiem;
       const sd = activeSoDo();
-      if (!sd || !duocSuaTay(sd, state.selectedPieceIdx)) return;
+      if (!sd || state.selectedPieceIdx === null || !duocSuaTay(sd, state.selectedPieceIdx)) return;
       const ct = sd.chi_tiet[state.selectedPieceIdx];
       if (dangSnap(sd, ev)) {
         // Trục có sọc: mỗi lần bấm dời đúng một chu kỳ; trục không sọc vẫn đi 1/10 mm
@@ -2677,7 +3055,8 @@
       ct.vertices = dinhDat(ct.hinh_goc, ct.goc, ct.tx, ct.ty);
       renderSVG();
       updateToolbarButtons();
-      triggerRecheck();
+      clearTimeout(state.henRecheck);
+      state.henRecheck = setTimeout(() => triggerRecheck(), 500); // bấm liên tiếp tính là một lần dời
     });
 
     // Xuất file
@@ -2698,15 +3077,8 @@
       }
     });
 
-    // Modal nhập ERP JSON (hỗ trợ Escape, trap Tab & trả focus về nút mở)
-    const erpModal = $("erp-modal");
-    const erpOpener = $("btn-open-erp");
-    const closeModal = () => {
-      if (erpModal.classList.contains("hidden")) return;
-      erpModal.classList.add("hidden");
-      erpOpener.focus();
-    };
-    erpOpener.addEventListener("click", () => {
+    const khungErp = taoKhungNoi($("erp-modal"));
+    $("btn-open-erp").addEventListener("click", (ev) => {
       $("erp-modal-error").classList.add("hidden");
       if (!$("erp-input-text").value.trim()) {
         try {
@@ -2715,34 +3087,14 @@
           $("erp-input-text").value = "{}";
         }
       }
-      erpModal.classList.remove("hidden");
-      $("erp-input-text").focus();
+      khungErp.mo(ev.currentTarget, $("erp-input-text"));
     });
-    window.addEventListener("keydown", (ev) => {
-      if (erpModal.classList.contains("hidden")) return;
-      if (ev.key === "Escape") {
-        ev.preventDefault();
-        closeModal();
-        return;
-      }
-      if (ev.key === "Tab") {
-        const focusable = Array.from(
-          erpModal.querySelectorAll('button:not(:disabled), textarea:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])')
-        );
-        if (!focusable.length) return;
-        const first = focusable[0];
-        const last = focusable[focusable.length - 1];
-        if (ev.shiftKey && document.activeElement === first) {
-          ev.preventDefault();
-          last.focus();
-        } else if (!ev.shiftKey && document.activeElement === last) {
-          ev.preventDefault();
-          first.focus();
-        }
-      }
-    });
-    $("btn-close-erp").addEventListener("click", closeModal);
-    $("erp-modal-backdrop").addEventListener("click", closeModal);
+
+    state.khungHinh = taoKhungNoi($("hinh-modal"));
+    for (const id of ["btn-xem-hinh-de", "btn-xem-hinh-dxf"]) {
+      $(id).addEventListener("click", (ev) => xemHinhDauVao(ev.currentTarget));
+    }
+    for (const id of ["hinh-co", "hinh-cung-ty-le"]) $(id).addEventListener("change", veHinhDauVao);
     $("btn-erp-sample").addEventListener("click", () => {
       const sample = {
         ma_don: "PO-2026-001",
@@ -2772,7 +3124,7 @@
       try {
         const parsed = JSON.parse($("erp-input-text").value);
         applyPayloadToForm(parsed);
-        closeModal();
+        khungErp.dong();
       } catch (err) {
         $("erp-modal-error").textContent = "JSON không hợp lệ: " + err.message;
         $("erp-modal-error").classList.remove("hidden");
@@ -2782,7 +3134,7 @@
       try {
         const parsed = JSON.parse($("erp-input-text").value);
         applyPayloadToForm(parsed);
-        closeModal();
+        khungErp.dong();
         runPlan(parsed);
       } catch (err) {
         $("erp-modal-error").textContent = "JSON không hợp lệ: " + err.message;
