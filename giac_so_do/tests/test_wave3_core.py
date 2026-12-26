@@ -349,6 +349,21 @@ class TestGiacPhanConLaiE2E(KiemSoDo):
         self.dat_kiem_dinh(rap, sd, cfg)
         self.assertEqual(sd.vi_tri[0], a)
 
+    def test_manh_khoa_xoay_goc_bat_ky(self) -> None:
+        """`khoa_moi_goc`: mảnh khóa nghiêng 30° giữ nguyên, các mảnh khác xếp quanh nó và vẫn đúng góc cho phép."""
+        rap = rap_nho("M")
+        for che_do in ("hai_chieu", "cung_chieu_ao"):
+            with self.subTest(che_do=che_do):
+                cfg = cfg_nho("M", che_do_canh_soi=che_do)
+                a, *con = xep_hang(rap, (1,), cfg)
+                a = replace(a, goc=30.0, tx=a.tx + 260.0, ty=a.ty + 20.0)
+                with self.assertRaisesRegex(ValueError, "không cho phép"):
+                    giac_phan_con_lai(rap, (1,), (a, *con), [0], cfg)
+                sd = giac_phan_con_lai(rap, (1,), (a, *con), [0], cfg, khoa_moi_goc=True)
+                self.assertEqual(sd.vi_tri[0], a)
+                self.assertEqual({vt.goc % 180.0 for vt in sd.vi_tri[1:]}, {0.0})
+                self.dat_kiem_dinh(rap, sd, replace(cfg, che_do_canh_soi="tu_do"))
+
     def test_canh_soc_khong_cho_khoa_nua_ao(self) -> None:
         rap = rap_nho("M")
         cfg = cfg_nho("M", chu_ky_soc_x=50.0, nhom_canh_soc=(("A", "T"),))

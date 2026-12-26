@@ -64,6 +64,7 @@
     cncSeq: 0,
     busy: false,
     markerBusy: false, // đang giác lại / nén: tạm chặn sửa tay
+    gocTuDo: true, // xoay tay được góc bất kỳ; tắt thì chỉ xoay qua các góc đúng luật
   };
 
   const $ = (id) => document.getElementById(id);
@@ -987,7 +988,7 @@
       const them = tron(p.tong_vai_m) - vaiNhat;
       const dangDung = i === pa.dang ? '<span class="badge badge-info">Đang dùng</span>' : "";
       const nhan = [
-        (soDo[i] || []).some((sd) => !sd.hop_le) && ["danger", "Có lỗi"],
+        (soDo[i] || []).some((sd) => !sd.hop_le) && ((soDo[i] || []).every((sd) => sd.hop_le || chiSaiGoc(sd)) ? ["warn", "Ngoài luật góc"] : ["danger", "Có lỗi"]),
         tron(p.hieu_suat_pct) === hsNhat && ["ok", "Hiệu suất cao nhất"],
         p.so_ban === banNhat && ["muted", "Ít bàn nhất"],
       ].filter(Boolean).map(([kieu, chu]) => `<span class="badge badge-${kieu}">${chu}</span>`).join("");
@@ -1627,7 +1628,7 @@
 
   // Lịch sử sửa tay của từng sơ đồ: sd.lichSu là các bản đã kiểm hợp lệ, sd.buoc là bản đang dùng
   const SO_BAN_LICH_SU = 50;
-  const SO_LIEU_SO_DO = ["dai_mm", "hieu_suat", "hieu_suat_pct", "hop_le", "min_gap_mm", "loi", "bad_placements", "phan_tich"];
+  const SO_LIEU_SO_DO = ["dai_mm", "hieu_suat", "hieu_suat_pct", "hop_le", "dung_hinh", "ngoai_luat", "min_gap_mm", "loi", "bad_placements", "phan_tich"];
 
   function chupBan(nguon) {
     return {
@@ -1674,7 +1675,8 @@
     sd.chi_tiet = ban.chi_tiet.map((ct) => ({ ...ct }));
   }
 
-  function buocLichSu(huong) {
+  // `boDo`: bỏ luôn phần dở dang và đi thẳng `huong` bước, dùng khi quay về một bản cụ thể
+  function buocLichSu(huong, boDo = false) {
     if (state.drag) return;
     return choKiemXong(() => {
       const sd = activeSoDo();
@@ -1682,11 +1684,11 @@
       const ls = lichSuCua(sd);
       const dangDo = chuaLuu(sd);
       if (dangDo && huong > 0) return;
-      const buoc = dangDo ? sd.buoc : sd.buoc + huong; // còn dở dang thì bỏ phần dở dang trước
+      const buoc = dangDo && !boDo ? sd.buoc : sd.buoc + huong; // còn dở dang thì bỏ phần dở dang trước
       if (!ls[buoc]) return;
       if (buoc !== sd.buoc) {
         ls[sd.buoc].khoa = new Set(sd.khoa);
-        if (!ls[Math.max(buoc, sd.buoc)].suaTay) {
+        if (ls.slice(Math.min(buoc, sd.buoc) + 1, Math.max(buoc, sd.buoc) + 1).some((b) => !b.suaTay)) {
           sd.khoa = new Set(ls[buoc].khoa);
           state.selectedPieceIdx = null;
         }
@@ -1717,17 +1719,29 @@
     if (kieu === "danger") box.scrollIntoView({ block: "nearest" }); // nằm dưới hình nên có thể ngoài màn
   }
 
-  // Báo nổi trên sơ đồ, không đẩy sơ đồ lên xuống giữa hai lần kéo. Không có nội dung thì ẩn
-  function baoSuaTay(kieu, noiDung) {
+  // Báo nổi trên sơ đồ, không đẩy sơ đồ lên xuống giữa hai lần kéo. Không có nội dung thì ẩn.
+  // `nut` ({chu, chuThich, lam}): việc nên làm tiếp, đặt ngay trong câu báo
+  function baoSuaTay(kieu, noiDung, nut) {
     const box = $("bao-sua-tay");
     clearTimeout(state.henAnBao);
     box.className = noiDung ? `alert alert-${kieu}` : "hidden";
     box.textContent = noiDung || "";
-    if (noiDung) state.henAnBao = setTimeout(baoSuaTay, 7000);
+    if (nut) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn btn-xs btn-primary";
+      b.textContent = nut.chu;
+      b.dataset.chuThich = nut.chuThich;
+      b.addEventListener("click", nut.lam);
+      box.appendChild(b);
+    }
+    if (noiDung) state.henAnBao = setTimeout(baoSuaTay, nut ? 20000 : 7000);
   }
 
   function lyDoNgan(loi) {
     const ten = (ma) => ma.replace("|", " cỡ ");
+    const goc = loi.match(/^(?:\([\d, ]*\): )?(.+) xoay (.+)° \(canh sợi \S+ chỉ cho \((.*?),?\)\)$/);
+    if (goc) return `${ten(goc[1])} đang ở góc ${goc[2]}°, luật chỉ cho ${goc[3].split(", ").map((g) => `${Number(g)}°`).join(" hoặc ")}.`;
     const cham = loi.match(/\(\d+\/(.+) - \d+\/(.+)\): /);
     if (cham) return `${ten(cham[1])} chồng hoặc quá sát ${ten(cham[2])}.`;
     const ngoai = loi.match(/\(set \d+, (.+)\): ra ngoài/);
@@ -1762,12 +1776,14 @@
       if (sessionId !== state.sessionId) return; // đã chạy đơn khác trong lúc chờ
       if (!res.ok) throw new Error(data.loi || `Lỗi máy chủ (${res.status})`);
       data.so_do.khoa = new Set(data.chi_so_khoa || []);
-      themBan(sd, chupBan(data.so_do), false);
+      if (!data.so_do.hop_le) data.so_do.bad_placements = []; // chỉ còn góc là ngoài luật, không phải va chạm
+      const giuThuTu = Number.isInteger(them.chi_so); // tìm chỗ cho một mảnh: các mảnh không đổi thứ tự
+      themBan(sd, chupBan(data.so_do), giuThuTu);
       data.so_do.lichSu = sd.lichSu;
       data.so_do.buoc = sd.buoc;
       state.soDoList[idx] = data.so_do;
       state.erp = data.erp;
-      if (idx === state.activeIndex) state.selectedPieceIdx = null;
+      if (idx === state.activeIndex) state.selectedPieceIdx = giuThuTu ? them.chi_so : null;
       renderAll();
       loadCncPath();
       baoTrangThai("ok", bao(data));
@@ -1780,15 +1796,35 @@
     }
   }
 
+  // Mảnh vừa xoay còn vướng: giữ góc đó, để máy tìm khe trống gần nhất hoặc chỗ nới ít vải nhất
+  function timChoManh(manh) {
+    return choKiemXong(() => {
+      const sd = activeSoDo();
+      if (!sd || !sd.chi_tiet[manh]) return;
+      baoSuaTay();
+      const daiCu = lichSuCua(sd)[sd.buoc].so_lieu.dai_mm;
+      suaSoDoTrenServer($("rot-control"), "/api/tim-cho", { chi_so: manh, chi_so_khoa: [...(sd.khoa || [])] },
+        "Đang tìm chỗ cho mảnh vừa xoay...", (d) => {
+          const them = d.so_do.dai_mm - daiCu;
+          const cach = `${fmtNum(d.di_chuyen_mm / 1000, 2)} m`;
+          return (d.so_manh_day ? `Đã đẩy ${d.so_manh_day} mảnh bên cạnh để lấy chỗ`
+            : them > 0.5 ? "Không còn khe nào vừa, đã đưa mảnh về cuối sơ đồ" : `Đã đặt mảnh vào khe trống cách đó ${cach}`)
+            + (them > 0.5 ? `, dài thêm ${fmtNum(them, 0)} mm.` : ", sơ đồ không dài thêm.")
+            + (chiSaiGoc(d.so_do) ? " Góc này ngoài luật nên chưa xuất được file nộp." : "");
+        });
+    });
+  }
+
   function runPinRenest() {
     return choKiemXong(() => {
       const sd = activeSoDo();
       if (!sd || !sd.khoa || !sd.khoa.size) return;
       const daiCu = sd.dai_mm;
-      suaSoDoTrenServer($("btn-pin-renest"), "/api/pin-renest", { chi_so_khoa: [...sd.khoa] },
+      suaSoDoTrenServer($("btn-pin-renest"), "/api/pin-renest", { chi_so_khoa: [...sd.khoa], goc_tu_do: state.gocTuDo },
         `Đang giác phần còn lại, giữ ${sd.khoa.size} mảnh khóa...`,
         (d) => `Đã giác phần còn lại, giữ nguyên ${d.so_manh_khoa} mảnh khóa. ` +
-          `Dài ${fmtNum(daiCu, 1)} → ${fmtNum(d.so_do.dai_mm, 1)} mm (${fmtNum(d.thoi_gian_giay, 1)} s).`);
+          `Dài ${fmtNum(daiCu, 1)} → ${fmtNum(d.so_do.dai_mm, 1)} mm (${fmtNum(d.thoi_gian_giay, 1)} s).` +
+          (chiSaiGoc(d.so_do) ? " Mảnh khóa đang ở góc ngoài luật nên chưa xuất được file nộp." : ""));
     });
   }
 
@@ -1796,6 +1832,10 @@
     return choKiemXong(() => {
       const sd = activeSoDo();
       if (!sd) return;
+      if (chiSaiGoc(sd)) {
+        baoSuaTay("warn", "Nén chặt cần mọi mảnh ở góc đúng luật. Xoay mảnh về đúng góc hoặc bấm Về bản đúng luật trước.");
+        return;
+      }
       const soKhoa = sd.khoa ? sd.khoa.size : 0;
       suaSoDoTrenServer($("btn-optimize-marker"), "/api/optimize-marker", {}, "Đang nén chặt sơ đồ...", (d) => {
         const ketQua = d.rut_ngan_mm > 0.05 ? `rút ngắn ${fmtNum(d.rut_ngan_mm, 1)} mm`
@@ -1867,14 +1907,15 @@
     state.dangKiem = lan;
   }
 
-  async function guiKiem({ sd, idx, sessionId, datLaiGoc, xoay }) {
+  async function guiKiem({ sd, idx, sessionId, datLaiGoc, xoay, truocKeo }) {
     const truoc = lichSuCua(sd)[sd.buoc];
+    const truocDung = truoc.so_lieu.hop_le || truoc.so_lieu.dung_hinh; // hình không lỗi, dù góc có thể ngoài luật
     const body = { session_id: sessionId, so_do_index: idx, luu_vao_phien: true };
     if (datLaiGoc) {
       body.dat_lai_goc = true;
     } else {
       body.vi_tri = sd.chi_tiet.map((ct) => ({ ma: ct.ma, goc: ct.goc, tx: ct.tx, ty: ct.ty }));
-      body.chi_luu_khi_hop_le = truoc.so_lieu.hop_le;
+      body.chi_luu_khi_hop_le = truocDung;
     }
     let bao = null;
     try {
@@ -1887,20 +1928,38 @@
       if (!res.ok) throw new Error(data.loi || `Lỗi recheck (${res.status})`);
       if (sessionId !== state.sessionId) return; // đã chạy đơn khác trong lúc chờ
       const ban = chupBan(data);
-      const lyDo = lyDoNgan((data.loi || [])[0] || "vị trí mới không hợp lệ.");
+      const dsLyDo = (data.loi || []).map(lyDoNgan);
+      // Xoay tự do thì góc ngoài luật là cố ý: nêu chỗ vướng, không nêu góc
+      const lyDo = (xoay && dsLyDo.find((l) => !l.includes("đang ở góc"))) || dsLyDo[0] || "vị trí mới không hợp lệ.";
       if (datLaiGoc) {
         // Bộ giác lại có thể đã đổi thứ tự mảnh: thay cả danh sách và bỏ khóa
         themBan(sd, ban, false);
         napBan(sd, ban);
         sd.khoa = new Set();
         if (idx === state.activeIndex) state.selectedPieceIdx = null;
-      } else if (data.hop_le || !truoc.so_lieu.hop_le) {
+      } else if (data.hop_le || data.dung_hinh || !truocDung) {
+        // Sai luật góc nhưng không chồng, không ra ngoài vải thì vẫn lưu, chỉ gắn nhãn ngoài luật.
         // Bản trước đã lỗi sẵn thì không có gì để trả về: giữ để sửa dần
+        if (!data.hop_le && data.dung_hinh) {
+          ban.so_lieu.bad_placements = [];
+          if (truoc.so_lieu.hop_le) bao = ["warn", loiNgoaiLuat(data)];
+        }
         themBan(sd, ban, true);
         napBan(sd, ban);
       } else if (xoay) {
         napBan(sd, ban);
-        bao = ["info", `Mảnh vừa xoay chưa hợp lệ nên chưa lưu: ${lyDo} Kéo tới chỗ đủ trống, xoay cho đủ bộ, hoặc bấm Hoàn tác.`];
+        const manh = state.selectedPieceIdx;
+        bao = ["info", `Đã xoay, chưa lưu vì còn vướng: ${lyDo} Kéo mảnh sang chỗ trống, hoặc:`];
+        if (idx === state.activeIndex && sd.chi_tiet[manh]) {
+          bao.push({ chu: "Tự tìm chỗ", lam: () => timChoManh(manh),
+            chuThich: "Giữ góc vừa xoay, phần mềm đặt mảnh vào khe trống gần nhất, không có thì nới sơ đồ ít nhất. Hoàn tác được." });
+        }
+      } else if (truocKeo && truocKeo.nhap && sd.chi_tiet[truocKeo.idx]) {
+        const ct = sd.chi_tiet[truocKeo.idx];
+        ct.tx = truocKeo.tx;
+        ct.ty = truocKeo.ty;
+        ct.vertices = dinhDat(ct.hinh_goc, ct.goc, ct.tx, ct.ty);
+        bao = ["info", `Chỗ đó chưa đủ trống: ${lyDo} Mảnh về vị trí trước khi kéo, góc vừa xoay vẫn giữ.`];
       } else {
         napBan(sd, truoc);
         bao = ["danger", `Đã trả về bản hợp lệ gần nhất: ${lyDo}`];
@@ -1918,7 +1977,42 @@
     renderErpPanel();
     updateToolbarButtons();
     loadCncPath();
-    if (bao) baoSuaTay(bao[0], (idx === state.activeIndex ? "" : `Sơ đồ ${idx + 1}: `) + bao[1]);
+    if (bao) baoSuaTay(bao[0], (idx === state.activeIndex ? "" : `Sơ đồ ${idx + 1}: `) + bao[1], bao[2]);
+  }
+
+  // Hình học đúng (không chồng, không ra ngoài vải), chỉ có góc hoặc chiều là ngoài luật
+  const chiSaiGoc = (sd) => !sd.hop_le && Boolean(sd.dung_hinh);
+
+  function loiNgoaiLuat(so) {
+    const n = (so.ngoai_luat || []).length;
+    const gi = n ? `${n} mảnh không ở góc cho phép` : "có bộ gồm các mảnh quay trái chiều nhau";
+    return state.kqDe
+      ? `Đã lưu, nhưng ${gi} theo luật của đề (chỉ 0° hoặc 180°) nên chưa xuất được file kết quả nộp.`
+      : `Đã lưu, nhưng ${gi} theo quy tắc canh sợi đang chọn.`;
+  }
+
+  // Báo cáo và file nộp chỉ nhận sơ đồ đúng luật: báo rõ sơ đồ nào còn lệch
+  function chanNgoaiLuat() {
+    const lech = state.soDoList.flatMap((sd, i) => (chiSaiGoc(sd) ? [i + 1] : []));
+    if (lech.length) {
+      throw new Error(`Chưa xuất: sơ đồ ${lech.join(", ")} đang có mảnh sai góc${state.kqDe ? " theo luật của đề" : ""}. `
+        + "Xoay mảnh về 0° hoặc 180°, hoặc bấm Về bản đúng luật.");
+    }
+  }
+
+  // Bản gần nhất đúng luật trong lịch sử; -1 nếu không có (kết quả ban đầu đã lỗi)
+  function banDungLuat(sd) {
+    const ls = lichSuCua(sd);
+    let i = sd.buoc;
+    while (i >= 0 && !ls[i].so_lieu.hop_le) i -= 1;
+    return i;
+  }
+
+  function veBanDungLuat() {
+    const sd = activeSoDo();
+    if (!sd) return;
+    const i = banDungLuat(sd);
+    if (i >= 0) buocLichSu(i - sd.buoc, true);
   }
 
   // --- Đường cắt CNC trước/sau tối ưu ---
@@ -2111,6 +2205,7 @@
       if (state.soDoList.some(chuaLuu)) {
         throw new Error("Có mảnh vừa xoay chưa hợp lệ nên chưa xuất báo cáo. Hãy kéo mảnh tới chỗ đủ trống hoặc bấm Hoàn tác.");
       }
+      chanNgoaiLuat();
       const body = goiBaoCao();
       const res = await fetch("/api/export-report", {
         method: "POST",
@@ -2187,7 +2282,9 @@
     $("kpi-hieu-suat").textContent = `${fmtNum(erp.hieu_suat_tb_pct, 2)}%`;
 
     const statusEl = $("kpi-status");
-    if (erp.hop_le) {
+    if (coSoDo && state.soDoList.some((sd) => !sd.hop_le && sd.dung_hinh)) {
+      statusEl.innerHTML = `<span class="badge badge-warn">NGOÀI LUẬT GÓC</span>`;
+    } else if (erp.hop_le) {
       statusEl.innerHTML = `<span class="badge badge-ok">HỢP LỆ</span>`;
     } else {
       statusEl.innerHTML = `<span class="badge badge-danger">LỖI (${erp.so_loi})</span>`;
@@ -2274,7 +2371,7 @@
       const dang = i === state.activeIndex;
       return `<tr data-idx="${i}"${dang ? ' class="active"' : ""}>` +
         `<td><button type="button" class="nut-dong" data-chu-thich="Xem vị trí các mảnh trên sơ đồ này."${dang ? ' aria-current="true"' : ""}>Sơ đồ ${i + 1}</button>` +
-        `${sd.hop_le ? "" : ' <span class="badge badge-danger">Lỗi</span>'}</td>` +
+        `${sd.hop_le ? "" : chiSaiGoc(sd) ? ' <span class="badge badge-warn">Ngoài luật góc</span>' : ' <span class="badge badge-danger">Lỗi</span>'}</td>` +
         bo.map((n) => `<td class="num${n ? "" : " muted"}">${n}</td>`).join("") +
         `<td class="num">${bo.reduce((a, n) => a + n, 0)}</td><td class="num">${sd.ban}</td>` +
         `<td class="mono">${lopTungBan(sd.lop, sd.ban).join(" + ")}</td>` +
@@ -2337,6 +2434,7 @@
     btn.disabled = true;
     try {
       await choKiemXong();
+      chanNgoaiLuat();
       const res = await fetch("/api/export-de", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -2375,7 +2473,8 @@
         .map(([s, n]) => `${n}${s}`)
         .join(" ");
       if (ratioStr.length > 18) btn.classList.add("nhieu-co");
-      const canhBao = sd.hop_le ? "" : " (lỗi)";
+      const [lopDau, chuDau] = chiSaiGoc(sd) ? ["dau-lech", "ngoài luật góc"] : ["dau-loi", "đang có lỗi"];
+      const canhBao = sd.hop_le ? "" : `<b class="dau-tab ${lopDau}" title="${chuDau}" role="img" aria-label="${chuDau}">!</b>`;
       const hs = `<span class="tab-sub">${fmtNum(sd.hieu_suat_pct, 1)}%</span>`;
       btn.dataset.chuThich = "Chọn sơ đồ để xem và sửa. Số trước mỗi cỡ là số bộ trên một lớp vải.";
       btn.innerHTML = state.kqDe
@@ -2414,15 +2513,22 @@
       sd.min_gap_mm !== null && sd.min_gap_mm !== undefined ? `${fmtNum(sd.min_gap_mm, 4)} mm (${yeuCau})` : `— (${yeuCau})`;
 
     const badge = $("meta-badge");
+    const lechGoc = chiSaiGoc(sd);
+    $("btn-ve-dung-luat").classList.toggle("hidden", !lechGoc || banDungLuat(sd) < 0);
+    badge.title = lechGoc ? loiNgoaiLuat(sd) : "";
     if (sd.hop_le) {
       badge.className = "badge badge-ok";
       badge.textContent = "HỢP LỆ";
+    } else if (lechGoc) {
+      const n = (sd.ngoai_luat || []).length;
+      badge.className = "badge badge-warn";
+      badge.textContent = `${state.kqDe ? "NGOÀI LUẬT ĐỀ" : "NGOÀI QUY TẮC"}${n ? ` · ${n} MẢNH SAI GÓC` : " · BỘ TRÁI CHIỀU"}`;
     } else {
       badge.className = "badge badge-danger";
       badge.textContent = `KHÔNG HỢP LỆ (${(sd.loi || []).length} lỗi)`;
     }
     renderYBand(sd);
-    showRecheckErrors(sd.loi || []);
+    showRecheckErrors(lechGoc ? [] : sd.loi || []);
   }
 
   function showRecheckErrors(errors) {
@@ -2434,8 +2540,9 @@
     }
     box.classList.remove("hidden");
     box.innerHTML =
-      `<strong>Phát hiện ${errors.length} vi phạm kiểm định hình học:</strong><ul>` +
-      errors.slice(0, 12).map((e) => `<li>${escapeHtml(e)}</li>`).join("") +
+      `<strong>Sơ đồ đang xem có ${errors.length} lỗi kiểm định:</strong><ul>` +
+      errors.slice(0, 12).map((e) => `<li>${escapeHtml(lyDoNgan(e))}</li>`).join("") +
+      (errors.length > 12 ? `<li>và ${errors.length - 12} lỗi nữa</li>` : "") +
       `</ul>`;
   }
 
@@ -2647,7 +2754,7 @@
     state.fullscreen = typeof ep === "boolean" ? ep : !state.fullscreen;
     card.classList.toggle("is-fullscreen", state.fullscreen);
     nut.setAttribute("aria-pressed", String(state.fullscreen));
-    nut.textContent = state.fullscreen ? "Thu gọn" : "Toàn màn hình";
+    nut.querySelector("span").textContent = state.fullscreen ? "Thu gọn" : "Toàn màn hình";
     requestAnimationFrame(() => {
       const khung = $("svg-viewport");
       if (state.baseView && khung && activeSoDo()) {
@@ -2869,6 +2976,7 @@
 
     // 4. Vẽ từng chi tiết rập
     const badSet = new Set(sd.bad_placements || []);
+    const lechSet = new Set(sd.hop_le ? [] : sd.ngoai_luat || []);
     sd.chi_tiet.forEach((ct, idx) => {
       const khoa = daKhoa(sd, idx);
       const dimmed = Boolean(state.highlightSize) && ct.size !== state.highlightSize;
@@ -2876,7 +2984,7 @@
         class: "piece-group" +
           (idx === state.selectedPieceIdx ? " selected" : "") +
           (khoa ? " pinned" : "") +
-          (badSet.has(idx) ? " invalid" : "") +
+          (badSet.has(idx) ? " invalid" : lechSet.has(idx) ? " lech-goc" : "") +
           (dimmed ? " dimmed" : ""),
         "data-idx": String(idx),
         "data-size": ct.size,
@@ -2959,6 +3067,7 @@
       startClientY: ev.clientY,
       origTx: ct.tx,
       origTy: ct.ty,
+      nhap: chuaLuu(sd), // đang có mảnh xoay dở chưa lưu
       moved: false,
       pointerId: ev.pointerId,
     };
@@ -2990,7 +3099,7 @@
       const curSvgAngle = Math.atan2(-(cur.y - state.drag.svgCy), cur.x - state.drag.svgCx) * (180 / Math.PI);
       const deltaDeg = curSvgAngle - state.drag.startAngle;
       const rawDeg = state.drag.origGoc + deltaDeg;
-      const snapped = snapGocHandle(sd, ct, rawDeg, ev.shiftKey);
+      const snapped = snapGocHandle(sd, ct, rawDeg, ev.shiftKey, xoayGocBatKy(sd, ct));
       if (Math.abs(snapped - state.drag.curDeg) < 1e-4) return;
       state.drag.curDeg = snapped;
       state.drag.moved = Math.abs((((snapped - state.drag.origGoc + 540) % 360) - 180)) > 1e-4;
@@ -3083,7 +3192,7 @@
       return;
     }
     if (drag.moved) {
-      triggerRecheck();
+      triggerRecheck({ truocKeo: { idx: drag.idx, tx: drag.origTx, ty: drag.origTy, nhap: drag.nhap } });
     } else {
       renderRotateHandle();
     }
@@ -3134,8 +3243,8 @@
     return (g < 90 || g >= 270) ? 0 : 1;
   }
 
-  function gocNghiengKeTiep(sd, ct, huong, tinhChinh = false) {
-    if (laXoayTuDoManh(sd, ct)) {
+  function gocNghiengKeTiep(sd, ct, huong, tinhChinh = false, tuDo = laXoayTuDoManh(sd, ct)) {
+    if (tuDo) {
       const buoc = tinhChinh ? 1 : 15;
       return chuanHoaGoc(ct.goc + huong * buoc);
     }
@@ -3164,16 +3273,20 @@
     return chuan[nextIdx];
   }
 
-  function snapGocHandle(sd, ct, rawDeg, shiftKey) {
+  function snapGocHandle(sd, ct, rawDeg, shiftKey, tuDo = laXoayTuDoManh(sd, ct)) {
     const r = chuanHoaGoc(rawDeg);
-    if (laXoayTuDoManh(sd, ct)) {
+    const allowed = gocChoPhepManh(sd, ct);
+    if (tuDo) {
       if (shiftKey) return chuanHoaGoc(Math.round(r / 15) * 15);
+      // Gần góc đúng luật thì hít hẳn vào đó, để đưa mảnh về đúng luật không phải canh từng độ
+      for (const m of allowed) {
+        if (khoangCachGoc(r, m) <= 5) return m;
+      }
       for (const m of [0, 90, 180, 270]) {
         if (khoangCachGoc(r, m) <= 3) return m;
       }
       return chuanHoaGoc(Math.round(r));
     }
-    const allowed = gocChoPhepManh(sd, ct);
     let best = allowed[0];
     let bestDiff = Infinity;
     for (const g of allowed) {
@@ -3237,8 +3350,13 @@
   }
   // --- Hết logic xoay mảnh ---
 
+  // Bật "Góc tự do" thì xoay tay được góc bất kỳ ở mọi chế độ; máy chủ vẫn báo khi góc đó ngoài luật
+  function xoayGocBatKy(sd, ct) {
+    return Boolean(sd && ct) && (state.gocTuDo || laXoayTuDoManh(sd, ct));
+  }
+
   function lyDoKhoaGoc(sd, ct) {
-    if (!sd || !ct || laXoayTuDoManh(sd, ct)) return "";
+    if (!sd || !ct || xoayGocBatKy(sd, ct)) return "";
     const allowed = gocChoPhepManh(sd, ct);
     if (allowed.length > 1) return "";
     const rieng = sd.goc_chi_tiet;
@@ -3261,10 +3379,9 @@
     const idx = state.selectedPieceIdx;
     const ct = sd.chi_tiet[idx];
     if (!ct || daKhoa(sd, idx) || state.markerBusy || state.dangKiem) return;
-    if (laCungChieuAo(sd)) return;
-    const tuDo = laXoayTuDoManh(sd, ct);
+    const tuDo = xoayGocBatKy(sd, ct);
     const allowed = gocChoPhepManh(sd, ct);
-    if (!tuDo && allowed.length <= 1) return;
+    if (!tuDo && (laCungChieuAo(sd) || allowed.length <= 1)) return;
 
     const kho = sd.kho_vai;
     const pxPerMm = Math.max(1e-4, Math.min(b.vpW / v.w, b.vpH / v.h));
@@ -3283,7 +3400,7 @@
     grp.appendChild(createSvgEl("line", {
       x1: cx, y1: anchorY, x2: hx, y2: hy, class: "rot-handle-line",
     }));
-    if (!tuDo) {
+    if (!laXoayTuDoManh(sd, ct)) { // chấm mốc: các góc đúng luật
       const rTick = Math.max(dist, Math.min(x1 - x0, y1 - y0) * 0.35 + 14 / pxPerMm);
       const cySvg = kho - (y0 + y1) / 2;
       for (const g of allowed) {
@@ -3342,7 +3459,7 @@
     if (!sd || state.selectedPieceIdx === null || !duocSuaTay(sd, state.selectedPieceIdx)) return;
     const ct = sd.chi_tiet[state.selectedPieceIdx];
     const gocMoi = chuanHoaGoc(newDeg);
-    if (!gocHopLeManh(sd, ct, gocMoi)) {
+    if (!xoayGocBatKy(sd, ct) && !gocHopLeManh(sd, ct, gocMoi)) {
       const lyDo = lyDoKhoaGoc(sd, ct);
       baoSuaTay("danger", lyDo
         ? `Không xoay được ${ct.ma}: ${lyDo}.`
@@ -3393,7 +3510,7 @@
       const sd = activeSoDo();
       if (!sd || state.selectedPieceIdx === null) return;
       const ct = sd.chi_tiet[state.selectedPieceIdx];
-      const nextDeg = gocNghiengKeTiep(sd, ct, direction, tinhChinh);
+      const nextDeg = gocNghiengKeTiep(sd, ct, direction, tinhChinh, xoayGocBatKy(sd, ct));
       if (nextDeg === null) {
         const lyDo = lyDoKhoaGoc(sd, ct);
         if (lyDo) baoSuaTay("danger", `Không xoay được ${ct.ma}: ${lyDo}.`);
@@ -3409,9 +3526,9 @@
     const hasPiece = hasMarker && state.selectedPieceIdx !== null && Boolean(sd.chi_tiet[state.selectedPieceIdx]);
     const ct = hasPiece ? sd.chi_tiet[state.selectedPieceIdx] : null;
     const allowed = hasPiece ? gocChoPhepManh(sd, ct) : ((sd && sd.goc_cho_phep) || state.gocChoPhep || [0, 180]);
-    const tuDo = hasPiece && laXoayTuDoManh(sd, ct);
+    const tuDo = hasPiece && xoayGocBatKy(sd, ct);
     const cungChieu = hasMarker && laCungChieuAo(sd);
-    const allow180 = hasPiece && gocHopLeManh(sd, ct, ct.goc + 180);
+    const allow180 = hasPiece && (tuDo || gocHopLeManh(sd, ct, ct.goc + 180));
     const allowStep = hasPiece && (tuDo || allowed.length > 1);
 
     const khoa = hasPiece && daKhoa(sd, state.selectedPieceIdx);
@@ -3425,10 +3542,10 @@
     btnSet.disabled = !(suaDuoc && cungChieu);
     const wrapInput = $("rot-input-wrap");
     const inpDeg = $("input-rot-deg");
-    wrapInput.classList.toggle("hidden", !tuDo);
+    wrapInput.classList.toggle("hidden", !(tuDo || state.gocTuDo));
     inpDeg.disabled = !(suaDuoc && tuDo);
-    if (tuDo && document.activeElement !== inpDeg) {
-      inpDeg.value = String(Number(ct.goc.toFixed(1)));
+    if (document.activeElement !== inpDeg || !hasPiece) {
+      inpDeg.value = tuDo ? String(Number(ct.goc.toFixed(1))) : "";
     }
     $("btn-reset-marker").disabled = !hasMarker || state.markerBusy;
     const soBan = hasMarker ? lichSuCua(sd).length : 0;
@@ -3446,7 +3563,7 @@
 
     if (hasPiece) {
       const khoaGoc = lyDoKhoaGoc(sd, ct);
-      const nhanCheDo = tuDo ? " · xoay tự do" : (khoaGoc ? ` · ${khoaGoc}` : (cungChieu ? " · Mỗi bộ 1 chiều (R: xoay cả bộ)" : ""));
+      const nhanCheDo = tuDo ? (gocHopLeManh(sd, ct, ct.goc) ? " · xoay tự do" : " · góc này ngoài luật") : (khoaGoc ? ` · ${khoaGoc}` : (cungChieu ? " · Mỗi bộ 1 chiều (R: xoay cả bộ)" : ""));
       $("selected-info").textContent =
         `${khoa ? "Đang chọn (đã khóa)" : "Đang chọn"}: ${ct.ma} · góc=${Number(ct.goc.toFixed(1))}°${nhanCheDo} · tx=${ct.tx.toFixed(1)} mm · ty=${ct.ty.toFixed(1)} mm`;
     } else if (hasMarker) {
@@ -3584,6 +3701,97 @@
       }
     });
     return { dong, mo(nut, tieuDiem) { nutMo = nut; khung.classList.remove("hidden"); tieuDiem.focus(); } };
+  }
+
+  // Khung giới thiệu: tự hiện khi mở trang, vuốt hoặc bấm để lướt từng trang, tắt bằng nút X, Esc hoặc bấm ra ngoài
+  function initGioiThieu() {
+    const KHOA = "giac-khong-tu-hien-gioi-thieu";
+    const hop = $("intro-modal");
+    const khung = taoKhungNoi(hop);
+    const ray = $("intro-ray");
+    const trang = [...ray.children];
+    const cham = $("intro-cham");
+    const khongHien = $("intro-khong-hien");
+    let dang = 0;
+    const luu = (tat) => { // trình duyệt chặn lưu trữ thì lần sau cứ hiện lại
+      try { if (tat) localStorage.setItem(KHOA, "1"); else localStorage.removeItem(KHOA); } catch (_) { /* bỏ qua */ }
+    };
+    const daTat = () => { try { return localStorage.getItem(KHOA) === "1"; } catch (_) { return false; } };
+
+    cham.innerHTML = trang.map((t, i) => `<button type="button" data-trang="${i}" aria-label="${escapeAttr(t.getAttribute("aria-label"))}"></button>`).join("");
+    const capNhat = (i) => {
+      dang = i;
+      trang.forEach((t, k) => { t.inert = k !== i; });
+      [...cham.children].forEach((c, k) => c.setAttribute("aria-current", String(k === i)));
+      $("btn-intro-lui").disabled = i === 0;
+      $("btn-intro-toi").textContent = i === trang.length - 1 ? "Bắt đầu" : "Tiếp";
+    };
+    const toi = (i, muot = true) => {
+      const k = Math.max(0, Math.min(trang.length - 1, i));
+      const giam = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      ray.scrollTo({ left: k * ray.clientWidth, behavior: muot && !giam ? "smooth" : "auto" });
+      capNhat(k);
+    };
+    let cho = 0;
+    ray.addEventListener("scroll", () => {
+      clearTimeout(cho);
+      cho = setTimeout(() => {
+        if (!keo && ray.clientWidth) capNhat(Math.round(ray.scrollLeft / ray.clientWidth));
+      }, 90);
+    });
+    cham.addEventListener("click", (ev) => {
+      const nut = ev.target.closest("[data-trang]");
+      if (nut) toi(Number(nut.dataset.trang));
+    });
+    $("btn-intro-lui").addEventListener("click", () => toi(dang - 1));
+    $("btn-intro-toi").addEventListener("click", () => (dang === trang.length - 1 ? khung.dong() : toi(dang + 1)));
+    document.addEventListener("keydown", (ev) => { // bấm chỗ trống trong khung làm mất tiêu điểm, phím vẫn phải ăn
+      if (hop.classList.contains("hidden") || (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight")) return;
+      ev.preventDefault();
+      toi(dang + (ev.key === "ArrowRight" ? 1 : -1));
+    });
+
+    // Chuột kéo ngang để lướt; ngón tay và bàn rê đã có sẵn cách cuộn của trình duyệt
+    let keo = null;
+    ray.addEventListener("pointerdown", (ev) => {
+      if (ev.pointerType !== "mouse" || ev.button !== 0 || ev.target.closest("button, a, code")) return;
+      keo = { x: ev.clientX, trai: ray.scrollLeft, id: ev.pointerId };
+    });
+    ray.addEventListener("pointermove", (ev) => {
+      if (!keo) return;
+      const dx = ev.clientX - keo.x;
+      if (!ray.classList.contains("dang-keo")) {
+        if (Math.abs(dx) < 6) return;
+        ray.classList.add("dang-keo");
+        ray.setPointerCapture(keo.id);
+      }
+      ray.scrollLeft = keo.trai - dx;
+    });
+    const tha = (ev) => {
+      if (!keo) return;
+      const dx = ev.clientX - keo.x;
+      const keoThat = ray.classList.contains("dang-keo");
+      keo = null;
+      ray.classList.remove("dang-keo");
+      if (keoThat) toi(dang + (dx < -60 ? 1 : dx > 60 ? -1 : 0));
+    };
+    ray.addEventListener("pointerup", tha);
+    ray.addEventListener("pointercancel", tha);
+
+    khongHien.checked = daTat();
+    khongHien.addEventListener("change", () => luu(khongHien.checked));
+    const mo = (nut) => {
+      $("intro-chat-status").textContent = "";
+      khung.mo(nut, $("btn-intro-toi"));
+      toi(0, false);
+    };
+    for (const id of ["btn-open-intro", "btn-welcome-guide"]) $(id).addEventListener("click", (ev) => mo(ev.currentTarget));
+    $("btn-intro-chat").addEventListener("click", () => {
+      const ev = new CustomEvent("giac:open-chat", { cancelable: true, detail: { source: "intro" } });
+      window.dispatchEvent(ev);
+      $("intro-chat-status").textContent = ev.defaultPrevented ? "" : "Mô-đun chat chưa được gắn vào trang. Mọi tính năng khác vẫn dùng được.";
+    });
+    if (!daTat()) mo($("btn-open-intro"));
   }
 
   const coKhungMo = () => Boolean(document.querySelector(".modal:not(.hidden)")); // phím tắt của sơ đồ phải im
@@ -3751,8 +3959,16 @@
       rotateSelectedTo(cur + 180);
     }));
     $("btn-rot-set-180").addEventListener("click", xoayCaBo180);
-    $("btn-rot-minus").addEventListener("click", (ev) => cycleAllowedAngle(-1, ev.shiftKey));
-    $("btn-rot-plus").addEventListener("click", (ev) => cycleAllowedAngle(1, ev.shiftKey));
+    // Trục y của vải hướng lên nên góc tăng là ngược chiều kim đồng hồ: ↺ cộng, ↻ trừ
+    $("btn-rot-minus").addEventListener("click", (ev) => cycleAllowedAngle(1, ev.shiftKey));
+    $("btn-rot-plus").addEventListener("click", (ev) => cycleAllowedAngle(-1, ev.shiftKey));
+    $("goc-tu-do").addEventListener("change", (ev) => {
+      state.gocTuDo = ev.target.checked;
+      ev.target.blur(); // trả phím tắt về cho sơ đồ
+      updateToolbarButtons();
+      renderRotateHandle();
+    });
+    $("btn-ve-dung-luat").addEventListener("click", veBanDungLuat);
     const apDungGocNhap = () => {
       const inp = $("input-rot-deg");
       if (!inp || inp.value === "") return;
@@ -3770,31 +3986,10 @@
     $("input-rot-deg").addEventListener("change", apDungGocNhap);
     $("btn-reset-marker").addEventListener("click", () => choKiemXong(() => triggerRecheck({ datLaiGoc: true })));
 
-    // Modal Giới thiệu & hook mở Trợ lý Chatbot AI
-    const khungIntro = taoKhungNoi($("intro-modal"));
-    const moIntro = (ev) => {
-      $("welcome-chat-status").textContent = "";
-      $("intro-chat-status").textContent = "";
-      khungIntro.mo(ev.currentTarget, $("btn-close-intro"));
-    };
-    $("btn-open-intro").addEventListener("click", moIntro);
-    $("btn-welcome-guide").addEventListener("click", moIntro);
+    initGioiThieu();
     $("btn-welcome-run").addEventListener("click", () => {
       if (state.nguon === "de" && state.de && !state.busy) $("plan-form").requestSubmit();
     });
-    const moChatbot = (nguon, statusId) => {
-      const ev = new CustomEvent("giac:open-chat", { cancelable: true, detail: { source: nguon } });
-      window.dispatchEvent(ev);
-      const st = $(statusId);
-      if (!st) return;
-      if (ev.defaultPrevented) {
-        st.textContent = "";
-      } else {
-        st.textContent = "Trợ lý Chatbot AI đang chờ gắn mô-đun chat. Mọi tính năng chia đơn, giác sơ đồ & kiểm định offline đều dùng được ngay.";
-      }
-    };
-    $("btn-welcome-chat").addEventListener("click", () => moChatbot("welcome", "welcome-chat-status"));
-    $("btn-intro-chat").addEventListener("click", () => moChatbot("intro", "intro-chat-status"));
     $("btn-undo").addEventListener("click", () => buocLichSu(-1));
     $("btn-redo").addEventListener("click", () => buocLichSu(1));
     window.addEventListener("keydown", (ev) => {
@@ -4056,17 +4251,17 @@
         if (!sd || !ct || daKhoa(sd, state.selectedPieceIdx) || state.markerBusy) return;
         if (laCungChieuAo(sd)) {
           xoayCaBo180();
-        } else if (gocHopLeManh(sd, ct, ct.goc + 180)) {
+        } else if (xoayGocBatKy(sd, ct) || gocHopLeManh(sd, ct, ct.goc + 180)) {
           choKiemXong(() => rotateSelectedTo(ct.goc + 180));
         } else {
           cycleAllowedAngle(1, false);
         }
       } else if ((ev.key === "q" || ev.key === "Q") && state.selectedPieceIdx !== null && !state.drag) {
         ev.preventDefault();
-        cycleAllowedAngle(-1, ev.shiftKey);
+        cycleAllowedAngle(1, ev.shiftKey);
       } else if ((ev.key === "e" || ev.key === "E") && state.selectedPieceIdx !== null && !state.drag) {
         ev.preventDefault();
-        cycleAllowedAngle(1, ev.shiftKey);
+        cycleAllowedAngle(-1, ev.shiftKey);
       }
     });
     window.addEventListener("keyup", (ev) => {
