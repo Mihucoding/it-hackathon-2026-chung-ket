@@ -5,6 +5,7 @@ import json
 import math
 import os
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -163,11 +164,16 @@ def _old_core() -> Path:
     """Bản biên dịch PGO nhanh hơn, nên dùng khi có; không thì dùng bản thường."""
     base, ext = ROOT.parent / "solver_cpp" / "bin", ".exe" if os.name == "nt" else ""
     fast = base / f"nest_pgo{ext}"
-    return fast if fast.exists() else base / f"nest{ext}"
+    core = fast if fast.exists() else base / f"nest{ext}"
+    newest = max((f.stat().st_mtime for f in (base.parent / "src").glob("*.*pp")), default=0)
+    if core.exists() and core.stat().st_mtime < newest:  # lõi cũ không hiểu cờ mới nên mọi lượt giác bằng lõi này đều hỏng, mất vài điểm hiệu suất
+        print("LƯU Ý: lõi giác cũ hơn mã nguồn, hãy chạy lại chung_ket/build.sh.", file=sys.stderr)
+    return core
 
 
 SO_DO = Path(os.environ.get("SO_DO") or _old_core())
 LOOSE = ("--quet", "3", "--phat-can", "1")  # xoay riêng từng chi tiết: bật quét NFP và phạt căn như hai chế độ kia
+HOLES = ("--pha-hoc", "2")  # tự do: khi kẹt thì kéo chi tiết khác vào quanh hốc trống lớn rồi gỡ lại
 SO_DO_MODE = {"one_way": "mot_chieu", "set_way": "moi_bo", "free": "manh_180"}
 
 
@@ -241,6 +247,8 @@ class SoDoJob:
         src.write_text(json.dumps(don))
         if way == "free":
             extra = (*LOOSE, *extra)
+        if st.mode == "free" and not st.pins:
+            extra = (*extra, *HOLES)
         if start:
             kinds = [int(p["id"]) for size in don["sizes"] for p in size["pieces"]]
             raw = src.with_name("tho.txt")

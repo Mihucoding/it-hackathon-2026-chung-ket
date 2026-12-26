@@ -10,7 +10,7 @@ Cần Python 3.13, `g++` và CPU có AVX2.
 cd chung_ket                                                  # từ thư mục gốc của repo
 python3.13 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
-sh build.sh                                                  # khoảng 2 phút, làm một lần
+sh build.sh                                                  # khoảng 2 phút; chạy lại mỗi khi lấy mã mới về
 git clone https://github.com/miqua2308/dataset-FinalHackathon.git data   # đề của BTC, không đưa lên repo
 python tools/solve.py data/228.json --time 60 --out ket_qua  # ghi ket_qua/228.json và báo cáo ket_qua/228.html
 python -m pytest -q -n 4 tests                               # cần thư mục data/ ở trên
@@ -23,8 +23,9 @@ Tùy chọn của `tools/solve.py`:
 | `--mode one_way\|set_way\|free` | Chiều hướng giác: tất cả 1 chiều, mỗi bộ 1 chiều (mặc định), tự do |
 | `--pin R1=180 --pin 'R2\|XL=0'` | Ở chế độ tự do: góc riêng của từng chi tiết, cho mọi cỡ hoặc một cỡ. Chi tiết không ghi thì phần mềm tự chọn góc |
 | `--plies`, `--sets`, `--table` | Số lớp tối đa, số bộ tối đa, chiều dài bàn cắt (mm). Để trống thì phần mềm tự đề xuất |
+| `--width 1450` | Khổ vải tối đa (mm). File có khổ nhỏ hơn thì giữ khổ của file |
 | `--gap 1`, `--margin 10` | Khe giữa các chi tiết và chừa biên mỗi bên (mm), mặc định 0 |
-| `--loose-build` | Chế độ tự do: xoay riêng từng chi tiết ngay từ lúc dựng. Đang tắt mặc định |
+| `--off loose_build` | Để đo: ở chế độ tự do, tắt việc xoay riêng từng chi tiết ngay từ lúc dựng (mặc định đang bật) |
 | `--cores team\|both\|so_do\|nester`, `--no-ml` | Để đo riêng từng cách; bình thường không cần |
 
 ## Các file
@@ -79,7 +80,7 @@ Hiệu suất gộp của 10 đơn BTC nhiều cỡ, 300 giây mỗi đơn, 4 lu
 
 | Chế độ | Bản đầu buổi chiều 26/12 | Bản hợp nhất |
 |---|---|---|
-| Tự do | 88,51% | 88,56% (88,80% khi thêm `--loose-build`) |
+| Tự do | 88,51% | 88,56% (88,80% khi bật xoay riêng từ lúc dựng, nay là mặc định) |
 | Mỗi bộ 1 chiều | 88,21% | 88,18% |
 | Tất cả 1 chiều | 85,64% | 85,82% |
 
