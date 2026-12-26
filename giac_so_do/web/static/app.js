@@ -959,19 +959,21 @@
     const vaiNhat = Math.min(...so.map((p) => tron(p.tong_vai_m)));
     $("phuong-an-ghi-chu").textContent = pa.ds.length < 3
       ? `Với giới hạn đang đặt, đơn này chỉ ghép được ${pa.ds.length} cách cắt.`
-      : "Đã chọn sẵn phương án hiệu suất cao nhất. Bấm phương án khác để xem, chỉnh và tải theo phương án đó.";
+      : "Mặc định chọn hiệu suất cao nhất. Bấm để xem, chỉnh và tải.";
     $("phuong-an-ds").innerHTML = so.map((p, i) => {
       const them = tron(p.tong_vai_m) - vaiNhat;
+      const dangDung = i === pa.dang ? '<span class="badge badge-info">Đang dùng</span>' : "";
       const nhan = [
-        i === pa.dang && ["info", "Đang dùng"],
         (soDo[i] || []).some((sd) => !sd.hop_le) && ["danger", "Có lỗi"],
         tron(p.hieu_suat_pct) === hsNhat && ["ok", "Hiệu suất cao nhất"],
         p.so_ban === banNhat && ["muted", "Ít bàn nhất"],
       ].filter(Boolean).map(([kieu, chu]) => `<span class="badge badge-${kieu}">${chu}</span>`).join("");
-      return `<button type="button" class="phuong-an${i === pa.dang ? " active" : ""}" data-so="${i}" aria-pressed="${i === pa.dang}">` +
-        `<span class="pa-ten">Phương án ${i + 1}</span><span class="pa-hs">${fmtNum(p.hieu_suat_pct, 2)}%</span>` +
-        `<span class="pa-phu">${fmtNum(p.tong_vai_m, 2)} m vải${them > 0 ? ` (thêm ${fmtNum(them, 2)} m)` : ""}</span>` +
-        `<span class="pa-phu">${p.so_so_do} sơ đồ, ${p.so_ban} bàn</span><span class="pa-nhan">${nhan}</span></button>`;
+      return `<button type="button" class="phuong-an${i === pa.dang ? " active" : ""}" data-so="${i}" aria-pressed="${i === pa.dang}" ` +
+        `data-chu-thich="Chọn phương án (PA) này. Số mét vải thêm được so với cách dùng ít vải nhất.">` +
+        `<span class="pa-dau"><span class="pa-ten">PA ${i + 1}</span>${dangDung}<span class="pa-hs">${fmtNum(p.hieu_suat_pct, 2)}%</span></span>` +
+        `<span class="pa-phu"><strong>${fmtNum(p.tong_vai_m, 2)} m</strong> ` +
+        `<span>${p.so_so_do} sơ đồ, ${p.so_ban} bàn</span></span>` +
+        `<span class="pa-nhan">${them > 0 ? `<span>thêm ${fmtNum(them, 2)} m</span>` : ""}${nhan}</span></button>`;
     }).join("");
   }
 
@@ -2149,7 +2151,15 @@
     $("kpi-ao").textContent = `Cắt ${erp.tong_ao_cat}/${erp.tong_ao_dat} sản phẩm (dư ${fmtNum(erp.ty_le_cat_du_pct, 2)}%)`;
     $("kpi-chi-phi").textContent = fmtMoney(erp.tong_chi_phi_dong);
     $("kpi-cp-ao").textContent = `Chi phí/áo: ${fmtMoney(erp.chi_phi_moi_ao_dong)}`;
-    if (!coSoDo && state.preCosting) $("kpi-solver").textContent = `Báo giá nhanh trong ${fmtNum(state.preCosting.thoi_gian_giay, 1)} giây`;
+    const solver = $("kpi-solver");
+    if (coSoDo && state.kqDe) {
+      // runPlan đã ghi thời gian máy chủ ở thanh trên cùng. Chỉ tiêu 8 tính cả thời gian chờ.
+      solver.textContent = solver.textContent.split(" trong ")[0];
+      solver.setAttribute("data-chu-thich", "Số sơ đồ phần mềm đã thử để tìm cách cắt.");
+    } else {
+      solver.removeAttribute("data-chu-thich");
+      if (!coSoDo && state.preCosting) solver.textContent = `Báo giá nhanh trong ${fmtNum(state.preCosting.thoi_gian_giay, 1)} giây`;
+    }
     $("kpi-hieu-suat").textContent = `${fmtNum(erp.hieu_suat_tb_pct, 2)}%`;
 
     const statusEl = $("kpi-status");
@@ -2220,7 +2230,11 @@
   function renderKeHoach() {
     const ds = state.soDoList;
     $("ke-hoach-card").classList.toggle("hidden", !ds.length);
-    if (!ds.length) return;
+    if (!ds.length) {
+      $("chi-tieu-than").replaceChildren();
+      $("phuong-an-card").classList.add("hidden");
+      return;
+    }
     $("ke-hoach-dau").innerHTML = `<th>Sơ đồ</th>` + state.sizes.map((s) => `<th class="num">${escapeHtml(s)}</th>`).join("") +
       `<th class="num">Tổng bộ</th><th class="num">Số bàn</th><th>Lớp từng bàn</th><th class="num">Dài (m)</th>` +
       `<th class="num">Hiệu suất</th><th class="num">Vải (m)</th>`;
@@ -2228,7 +2242,7 @@
       const bo = state.sizes.map((s) => sd.ty_le[s] || 0);
       const dang = i === state.activeIndex;
       return `<tr data-idx="${i}"${dang ? ' class="active"' : ""}>` +
-        `<td><button type="button" class="nut-dong"${dang ? ' aria-current="true"' : ""}>Sơ đồ ${i + 1}</button>` +
+        `<td><button type="button" class="nut-dong" data-chu-thich="Xem vị trí các mảnh trên sơ đồ này."${dang ? ' aria-current="true"' : ""}>Sơ đồ ${i + 1}</button>` +
         `${sd.hop_le ? "" : ' <span class="badge badge-danger">Lỗi</span>'}</td>` +
         bo.map((n) => `<td class="num${n ? "" : " muted"}">${n}</td>`).join("") +
         `<td class="num">${bo.reduce((a, n) => a + n, 0)}</td><td class="num">${sd.ban}</td>` +
@@ -2237,24 +2251,33 @@
         `<td class="num">${fmtNum((sd.dai_mm * sd.lop) / 1000, 2)}</td></tr>`;
     }).join("");
 
-    const c = tinhChiTieu(ds);
-    const moiSoDo = (gt) => ds.map((sd, i) => `<span class="cap">SĐ ${i + 1}: <strong>${gt(sd)}</strong></span>`).join(" ");
-    const hang = [
-      ["Số lượng sơ đồ", `<strong>${c.so_so_do}</strong> sơ đồ`],
-      ["Số bàn trải", `<strong>${c.so_ban}</strong> bàn`],
-      ["Chiều dài từng sơ đồ", moiSoDo((sd) => `${fmtNum(sd.dai_mm / 1000, 3)} m`)],
-      ["Hiệu suất giác sơ đồ", `<span class="cap">Cả đơn: <strong>${fmtNum(c.hieu_suat_pct, 2)}%</strong></span> ` +
-        moiSoDo((sd) => `${fmtNum(sd.hieu_suat_pct, 2)}%`)],
-      ["Tổng lượng vải sử dụng", `<strong>${fmtNum(c.tong_vai_m, 2)}</strong> m`],
-      ["Định mức", `<span class="cap">Bình quân: <strong>${fmtNum(c.dinh_muc_m, 4)}</strong></span> ` +
-        state.sizes.filter((co) => co in c.dinh_muc_co_m)
-          .map((co) => `<span class="cap">${escapeHtml(co)}: <strong>${fmtNum(c.dinh_muc_co_m[co], 4)}</strong></span>`).join(" ") +
-        `<span class="cap">m/sản phẩm</span>`],
-      ["Lượng vải thừa", `<strong>${fmtNum(c.vai_thua_m, 2)}</strong> m`],
-      ["Thời gian xử lý", `<strong>${fmtNum(state.giayTinh / 60, 2)}</strong> phút (${fmtNum(state.giayTinh, 0)} giây)`],
-    ];
     renderPhuongAn();
-    $("chi-tieu-than").innerHTML = hang.map(([ten, gt], i) => `<tr><td class="num">${i + 1}</td><th scope="row">${ten}</th><td>${gt}</td></tr>`).join("");
+    if (!state.kqDe) return;
+
+    const c = tinhChiTieu(ds);
+    const so = (giaTri, donVi) => `<span class="ct-so"><strong>${giaTri}</strong> ${donVi}</span>`;
+    const cap = (ten, giaTri) => `<span><span>${escapeHtml(ten)}</span> <strong>${giaTri}</strong></span>`;
+    const moiSoDo = (gt) => ds.map((sd, i) => cap(`SĐ ${i + 1}`, gt(sd))).join("");
+    const tungCo = state.sizes.filter((co) => co in c.dinh_muc_co_m)
+      .map((co) => cap(co, fmtNum(c.dinh_muc_co_m[co], 4))).join("");
+    const hang = [
+      ["Số sơ đồ", "Số cách xếp mảnh khác nhau cần dùng.", so(c.so_so_do, "sơ đồ")],
+      ["Số bàn trải", "Số lần trải vải để cắt đủ đơn.", so(c.so_ban, "bàn")],
+      ["Chiều dài từng sơ đồ", "Số mét vải cho một lớp của mỗi sơ đồ (SĐ).", "",
+        moiSoDo((sd) => `${fmtNum(sd.dai_mm / 1000, 3)} m`)],
+      ["Hiệu suất giác sơ đồ", "Tỷ lệ diện tích vải nằm trong các mảnh cần cắt.",
+        `Cả đơn ${so(fmtNum(c.hieu_suat_pct, 2) + "%", "")}`, moiSoDo((sd) => `${fmtNum(sd.hieu_suat_pct, 2)}%`)],
+      ["Tổng lượng vải sử dụng", "Số mét vải cho tất cả các lớp của cả đơn.", so(fmtNum(c.tong_vai_m, 2), "m")],
+      ["Định mức", "Số mét vải trung bình cho một sản phẩm, tính chung và theo từng cỡ.",
+        `Bình quân ${so(fmtNum(c.dinh_muc_m, 4), "m/sản phẩm")}`, tungCo],
+      ["Lượng vải thừa", "Phần vải ngoài các mảnh cần cắt, quy ra mét.", so(fmtNum(c.vai_thua_m, 2), "m")],
+      ["Thời gian xử lý", "Thời gian từ lúc bấm chạy đến khi có kết quả.",
+        so(fmtNum(state.giayTinh / 60, 2), `phút (${fmtNum(state.giayTinh, 0)} giây)`)],
+    ];
+    $("chi-tieu-than").innerHTML = hang.map(([ten, ghiChu, tong, chiTiet], i) =>
+      `<li data-chu-thich="${ghiChu}"><div class="ct-dau"><h3><span>${i + 1}</span>${ten}</h3>` +
+      `${tong ? `<div class="ct-tong">${tong}</div>` : ""}</div>` +
+      `${chiTiet ? `<div class="ct-chi-tiet">${chiTiet}</div>` : ""}</li>`).join("");
     for (const o of document.querySelectorAll("#size-summary-body [data-dinh-muc]")) {
       const v = c.dinh_muc_co_m[o.dataset.dinhMuc];
       o.textContent = v === undefined ? "—" : `${fmtNum(v, 3)} m`;
@@ -2304,9 +2327,18 @@
         .filter(([, n]) => n > 0)
         .map(([s, n]) => `${n}${s}`)
         .join(" ");
-      const icon = sd.hop_le ? "" : " ⚠";
-      btn.innerHTML = `SĐ ${idx + 1}: ${escapeHtml(ratioStr)}${icon}<span class="tab-sub">${fmtNum(sd.hieu_suat_pct, 1)}%</span>`;
-      btn.addEventListener("click", () => chonSoDo(idx));
+      if (ratioStr.length > 18) btn.classList.add("nhieu-co");
+      const canhBao = sd.hop_le ? "" : " (lỗi)";
+      const hs = `<span class="tab-sub">${fmtNum(sd.hieu_suat_pct, 1)}%</span>`;
+      btn.dataset.chuThich = "Chọn sơ đồ để xem và sửa. Số trước mỗi cỡ là số bộ trên một lớp vải.";
+      btn.innerHTML = state.kqDe
+        ? `<span>SĐ ${idx + 1}${canhBao}${hs}</span> <span class="ty-le-so-do">${escapeHtml(ratioStr)}</span>`
+        : `SĐ ${idx + 1}: ${escapeHtml(ratioStr)}${canhBao}${hs}`;
+      btn.addEventListener("click", () => {
+        const dangTapTrung = btn === document.activeElement;
+        chonSoDo(idx);
+        if (dangTapTrung) box.children[idx].focus({ preventScroll: true });
+      });
       box.appendChild(btn);
     });
   }
@@ -2320,6 +2352,11 @@
       showRecheckErrors([]);
       return;
     }
+    // Đề dùng hàng thu phóng để tải từng sơ đồ. DXF giữ hàng tải cạnh số liệu.
+    const bang = $("khung-ket-qua");
+    const noiTai = bang.querySelector(state.kqDe ? ".toolbar" : ".hang-so-do");
+    const tai = bang.querySelector(".export-group");
+    if (tai.parentElement !== noiTai) noiTai.appendChild(tai);
     meta.classList.remove("hidden");
     $("meta-dai").textContent = `${fmtNum(sd.dai_mm, 1)} mm`;
     $("meta-hs").textContent = `${fmtNum(sd.hieu_suat_pct, 2)}%`;
@@ -2361,7 +2398,7 @@
     for (const s of state.sizes) {
       const el = document.createElement("span");
       el.className = "legend-item";
-      el.innerHTML = `<span class="legend-swatch" style="background:${sizeColor(s)}"></span><span>Size ${escapeHtml(s)}</span>`;
+      el.innerHTML = `<span class="legend-swatch" style="background:${sizeColor(s)}"></span><span>${state.kqDe ? "Cỡ" : "Size"} ${escapeHtml(s)}</span>`;
       box.appendChild(el);
     }
   }
@@ -2409,16 +2446,24 @@
         if (x > maxPieceX) maxPieceX = x;
       }
     }
-    const padX = 120;
-    const padY = 120;
-    const viewW = Math.max(maxPieceX + 260, dai + 200) + padX * 2;
-    const viewH = kho + padY * 2;
-
-    svg.setAttribute("viewBox", `${-padX} ${-padY} ${viewW} ${viewH}`);
-    const viewportW = Math.max(($("svg-viewport").clientWidth || 900) - 18, 420);
-    const baseWidth = viewportW;
-    svg.style.width = `${Math.round(baseWidth * state.zoom)}px`;
-    svg.style.height = `${Math.round((baseWidth * (viewH / viewW)) * state.zoom)}px`;
+    // Thước dừng ở vạch 500 mm cuối trong khổ, không tính phần trống để kéo mảnh.
+    const leNgang = 80; // tổng hai lề thước, tính bằng px ở 100%
+    const khung = $("svg-viewport");
+    const rong = khung.clientWidth;
+    const cao = khung.clientHeight;
+    // Khi vạch 500 mm cách nhau dưới 36 px, đặt chữ dọc ở chân thước.
+    const doc = (rong - leNgang) * 500 < maxPieceX * 36;
+    const tren = 18;
+    const duoi = doc ? 48 : 18;
+    const tyLe = Math.max(0.001, Math.min((rong - leNgang) / maxPieceX, (cao - tren - duoi) / kho));
+    const padX = leNgang / tyLe;
+    const viewW = maxPieceX + padX;
+    const viewH = kho + (tren + duoi) / tyLe;
+    svg.setAttribute("viewBox", `${-padX / 2} ${-tren / tyLe} ${viewW} ${viewH}`);
+    svg.classList.toggle("thuoc-doc", doc);
+    svg.style.setProperty("--chu-thuoc", `${13 / tyLe}px`);
+    svg.style.setProperty("--ty-le", viewW / viewH);
+    svg.style.setProperty("--zoom", state.zoom);
     $("zoom-label").textContent = `${Math.round(state.zoom * 100)}%`;
 
     svg.innerHTML = "";
@@ -3114,12 +3159,12 @@
       state.zoom = 1.0;
       renderSVG();
     });
-    let resizeTimer = null;
-    window.addEventListener("resize", () => {
-      if (!state.soDoList.length || state.zoom !== 1.0) return;
-      clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(() => renderSVG(), 120);
-    });
+
+    // Cả đổi cỡ cửa sổ lẫn xuống dòng trong thanh công cụ đều đổi khung.
+    // Không thay đổi tỷ lệ dưới con trỏ khi đang kéo mảnh.
+    new ResizeObserver(() => {
+      if (state.soDoList.length && state.zoom === 1 && !state.drag) renderSVG();
+    }).observe($("svg-viewport"));
 
     // Phím mũi tên dời mảnh đang chọn (1 mm hoặc 10 mm khi giữ Shift)
     window.addEventListener("keydown", async (ev) => {

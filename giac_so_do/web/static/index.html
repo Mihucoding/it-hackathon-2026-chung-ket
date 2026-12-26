@@ -442,8 +442,10 @@
 
     <!-- Cột phải: KPI, chọn sơ đồ, SVG tương tác & báo giá ERP -->
     <section id="khung-ket-qua" class="panel-right" aria-label="Không gian sơ đồ và báo cáo">
-      <!-- KPI cards -->
+      <div class="ket-qua-chinh">
+      <!-- Đề dùng lại dòng trạng thái của các thẻ KPI trên đầu bảng chỉ tiêu. -->
       <div class="kpi-grid">
+        <h2 class="card-title chi-de" id="chi-tieu-tieu-de" data-chu-thich="Tám chỉ tiêu của đề, tính lại khi bạn chỉnh sơ đồ hoặc đổi phương án.">8 chỉ tiêu</h2>
         <div data-chu-thich="Phần diện tích vải nằm trong các chi tiết, tính trên cả đơn hàng. Càng cao thì càng ít vải thừa." class="kpi-card">
           <div class="kpi-label">
             <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 20V10M12 20V4M6 20v-6"/></svg>
@@ -452,7 +454,7 @@
           <div id="kpi-hieu-suat" class="kpi-value">—</div>
           <div id="kpi-solver" class="kpi-sub">Số lần giác: —</div>
         </div>
-        <div data-chu-thich="Tổng mét vải cho mọi lớp của mọi sơ đồ. Định mức là số mét vải trung bình cho một sản phẩm. Vải thừa là phần nằm ngoài các chi tiết." class="kpi-card">
+        <div data-chu-thich="Tổng mét vải cho mọi lớp của mọi sơ đồ. Định mức là số mét vải trung bình cho một sản phẩm. Vải thừa là phần nằm ngoài các chi tiết." class="kpi-card an-khi-de">
           <div class="kpi-label">
             <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
             <span>Tổng vải tiêu hao</span>
@@ -484,6 +486,7 @@
           <div id="kpi-chi-phi" class="kpi-value">—</div>
           <div id="kpi-cp-ao" class="kpi-sub">Chi phí/áo: —</div>
         </div>
+        <ol id="chi-tieu-than" class="chi-de" aria-labelledby="chi-tieu-tieu-de"></ol>
       </div>
 
       <!-- Các phương án của file đề, ghép từ những sơ đồ đã giác -->
@@ -529,7 +532,7 @@
 
         <!-- Thanh công cụ: sửa tay và xem -->
         <div class="toolbar">
-          <div class="toolbar-group" role="group" aria-label="Sửa tay sơ đồ">
+          <div class="toolbar-group sua-so-do" role="group" aria-label="Sửa tay sơ đồ">
             <button type="button" id="btn-undo" class="btn btn-xs btn-secondary" disabled data-chu-thich="Quay về bản hợp lệ trước đó (Ctrl+Z hoặc ⌘Z). Dời mảnh tới chỗ không hợp lệ thì sơ đồ tự quay về.">Hoàn tác</button>
             <span id="lich-su-nhan" class="zoom-label" data-chu-thich="Bản đang xem trên tổng số bản hợp lệ đã lưu của sơ đồ này.">Bản —</span>
             <button type="button" id="btn-redo" class="btn btn-xs btn-secondary" disabled data-chu-thich="Lấy lại bản vừa hoàn tác (Ctrl+Shift+Z hoặc ⌘⇧Z).">Làm lại</button>
@@ -593,7 +596,7 @@
               <span class="empty-step"><strong>3</strong> Kéo sửa tay &amp; xuất CNC</span>
             </div>
           </div>
-          <svg id="marker-svg" class="marker-svg hidden" xmlns="http://www.w3.org/2000/svg"></svg>
+          <svg id="marker-svg" class="marker-svg hidden" aria-label="Sơ đồ cắt trên khổ vải" xmlns="http://www.w3.org/2000/svg"></svg>
         </div>
 
         <div id="cnc-status" class="alert alert-info hidden" role="status"></div>
@@ -608,7 +611,9 @@
         <div id="recheck-errors" class="alert alert-danger hidden" role="alert" tabindex="-1"></div>
       </section>
 
-      <!-- Tóm tắt theo size, bảng chỉ tiêu của đề hoặc số liệu ERP của xưởng -->
+      </div>
+
+      <!-- Tóm tắt theo size và số liệu ERP của xưởng -->
       <div class="bottom-grid">
         <section class="card">
           <h3 class="card-title" data-chu-thich="So số sản phẩm đặt với số cắt được của từng cỡ. Định mức là số mét vải cho một sản phẩm cỡ đó.">Chi tiết cắt theo size</h3>
@@ -626,15 +631,6 @@
               <tbody id="size-summary-body">
                 <tr><td colspan="5" class="muted center">Chưa có dữ liệu</td></tr>
               </tbody>
-            </table>
-          </div>
-        </section>
-
-        <section class="card chi-de">
-          <h3 class="card-title" data-chu-thich="Tám chỉ tiêu mà đề yêu cầu hiển thị, tính lại ngay khi bạn chỉnh tay sơ đồ.">Bảng 8 chỉ tiêu</h3>
-          <div class="table-scroll">
-            <table class="data-table">
-              <tbody id="chi-tieu-than"><tr><td class="muted center">Chưa có dữ liệu</td></tr></tbody>
             </table>
           </div>
         </section>
