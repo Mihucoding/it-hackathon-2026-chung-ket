@@ -27,6 +27,7 @@
     viec: "ca_don", // "ca_don": kế hoạch cả đơn; "ty_le": giác một sơ đồ theo số bộ người dùng chọn
     khungHinh: null,
     hinhVao: null, // hình các chi tiết đọc từ file đầu vào, cho khung xem hình
+    phuongAn: null, // {ds: số liệu các phương án, dang: phương án đang xem, goc: phiên gốc, kq: {số thứ tự: kết quả đã mở}}
     tyLeGoiY: null, // số bộ từng cỡ phần mềm gợi ý cho đề đang mở
     kqDe: false, // kết quả đang hiện có phải của file đề không
     giayTinh: null, // từ lúc bấm Chạy đến khi có kết quả
@@ -164,7 +165,7 @@
   }
 
   function escapeHtml(s) {
-    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
 
   // --- Đọc form -> JSON payload ---
@@ -291,6 +292,7 @@
     for (const o of document.querySelectorAll('[data-nguon="de"] input')) o.disabled = nguon !== "de";
     setFormError("");
     capNhatPhanTheoLoai();
+    kiemKetQuaCu();
   }
 
   // "Kế hoạch cả đơn" hoặc "Một sơ đồ theo tỷ lệ" (mục 1.2 và 1.3 của đề)
@@ -303,6 +305,7 @@
       btn.setAttribute("aria-pressed", String(chon));
     }
     capNhatPhanTheoLoai();
+    kiemKetQuaCu();
     capNhatDe();
   }
 
@@ -593,12 +596,21 @@
     nut.disabled = true;
     try {
       if (de && !state.de) throw new Error("Hãy chọn file đề .json trước.");
+      const deLucGui = state.de;
+      let yeuCau = { de: state.de, ten_file: state.deTen };
+      if (!de) {
+        // Ô bàn cắt, chi phí đang nhập dở không được chặn việc xem hình rập
+        const form = buildPayloadFromForm();
+        yeuCau = Object.fromEntries(["preset", "ti_le", "don_hang", "kho_vai", "ma_vai", "tu_sua_tu_cat", "dxf_text", "ten_file", "rul_text"]
+          .filter((k) => k in form).map((k) => [k, form[k]]));
+      }
       const res = await fetch("/api/hinh-dau-vao", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(de ? { de: state.de, ten_file: state.deTen } : buildPayloadFromForm()),
+        body: JSON.stringify(yeuCau),
       });
       const kq = await res.json();
       if (!res.ok) throw new Error(kq.loi || `Lỗi máy chủ (${res.status})`);
+      if (coKhungMo() || de !== (state.nguon === "de") || deLucGui !== state.de) return; // đã sang việc khác trong lúc chờ
       state.hinhVao = kq;
       $("hinh-co").replaceChildren(...kq.co.map((c, i) => new Option(c.ten, i)));
       if (kq.co.length > 1) $("hinh-co").add(new Option("Chồng mọi cỡ", ""));
@@ -700,11 +712,13 @@
       kiemKetQuaCu();
     });
     $("de-huong").addEventListener("change", doiHuongDe);
+    $("de-khe").addEventListener("input", (ev) => {
+      if (Number(ev.target.value)) ev.target.dataset.tuNhap = "1";
+      else delete ev.target.dataset.tuNhap;
+    });
     $("de-khe").addEventListener("change", (ev) => {
       const o = ev.target;
       if (o.value.trim() === "" && !o.validity.badInput) o.value = "0";
-      if (Number(o.value)) o.dataset.tuNhap = "1";
-      else delete o.dataset.tuNhap;
       capNhatDe(); // báo ngay nếu ngoài khoảng cho phép, và tính lại giới hạn đề xuất
     });
     for (const btn of document.querySelectorAll(".viec-btn")) btn.addEventListener("click", () => chonViec(btn.dataset.viecChon));
@@ -911,6 +925,87 @@
     return state.busy;
   }
 
+  // Đưa một phiên (kết quả vừa chạy, hoặc phương án khác của nó) lên màn hình
+  function hienKetQua(kq) {
+    state.sessionId = kq.session_id;
+    state.erp = kq.erp;
+    state.soDoList = kq.so_do;
+    state.soDoList.forEach(lichSuCua); // bản đầu của mỗi sơ đồ là bố cục vừa giác
+    clearTimeout(state.henRecheck); // thao tác dở dang trên kết quả cũ
+    state.henRecheck = null;
+    state.drag = null;
+    state.activeIndex = 0;
+    state.selectedPieceIdx = null;
+    state.zoom = 1.0;
+    $("cnc-status").classList.add("hidden");
+    baoSuaTay();
+    $("snap-soc").checked = coLuoiSoc(activeSoDo());
+    capNhatPhanTheoLoai();
+    renderAll();
+    loadCncPath();
+  }
+
+  // --- Các phương án của file đề: máy chủ tính sẵn số liệu, bấm vào mới lấy hình ---
+  function renderPhuongAn() {
+    const pa = state.phuongAn;
+    $("phuong-an-card").classList.toggle("hidden", !pa);
+    if (!pa) return;
+    // Phương án đã mở thì lấy số đang có trên màn hình, vì người dùng có thể đã chỉnh tay
+    const soDo = pa.ds.map((_, i) => (i === pa.dang ? state.soDoList : (pa.kq[i] || {}).so_do));
+    const so = pa.ds.map((p, i) => (soDo[i] ? tinhChiTieu(soDo[i]) : p));
+    const tron = (x) => Number(x.toFixed(2));
+    const hsNhat = Math.max(...so.map((p) => tron(p.hieu_suat_pct)));
+    const banNhat = Math.min(...so.map((p) => p.so_ban));
+    const vaiNhat = Math.min(...so.map((p) => tron(p.tong_vai_m)));
+    $("phuong-an-ghi-chu").textContent = pa.ds.length < 3
+      ? `Với giới hạn đang đặt, đơn này chỉ ghép được ${pa.ds.length} cách cắt.`
+      : "Đã chọn sẵn phương án hiệu suất cao nhất. Bấm phương án khác để xem, chỉnh và tải theo phương án đó.";
+    $("phuong-an-ds").innerHTML = so.map((p, i) => {
+      const them = tron(p.tong_vai_m) - vaiNhat;
+      const nhan = [
+        i === pa.dang && ["info", "Đang dùng"],
+        (soDo[i] || []).some((sd) => !sd.hop_le) && ["danger", "Có lỗi"],
+        tron(p.hieu_suat_pct) === hsNhat && ["ok", "Hiệu suất cao nhất"],
+        p.so_ban === banNhat && ["muted", "Ít bàn nhất"],
+      ].filter(Boolean).map(([kieu, chu]) => `<span class="badge badge-${kieu}">${chu}</span>`).join("");
+      return `<button type="button" class="phuong-an${i === pa.dang ? " active" : ""}" data-so="${i}" aria-pressed="${i === pa.dang}">` +
+        `<span class="pa-ten">Phương án ${i + 1}</span><span class="pa-hs">${fmtNum(p.hieu_suat_pct, 2)}%</span>` +
+        `<span class="pa-phu">${fmtNum(p.tong_vai_m, 2)} m vải${them > 0 ? ` (thêm ${fmtNum(them, 2)} m)` : ""}</span>` +
+        `<span class="pa-phu">${p.so_so_do} sơ đồ, ${p.so_ban} bàn</span><span class="pa-nhan">${nhan}</span></button>`;
+    }).join("");
+  }
+
+  async function chonPhuongAn(i) {
+    const pa = state.phuongAn;
+    if (!pa || i === pa.dang || dangTinh()) return;
+    if (state.markerBusy) {
+      baoTrangThai("info", "Đang sửa sơ đồ, hãy đợi xong rồi đổi phương án.");
+      return;
+    }
+    state.busy = true;
+    $("phuong-an-ds").children[i].setAttribute("aria-busy", "true");
+    try {
+      if (!pa.kq[i]) {
+        const res = await fetch("/api/phuong-an", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session_id: pa.goc, so: i }),
+        });
+        const kq = await res.json();
+        if (!res.ok) throw new Error(kq.loi || `Lỗi máy chủ (${res.status})`);
+        pa.kq[i] = kq;
+      }
+      await choKiemXong(); // lưu nốt chỉnh tay của phương án đang xem
+      pa.kq[pa.dang] = { session_id: state.sessionId, erp: state.erp, so_do: state.soDoList };
+      pa.dang = i;
+      hienKetQua(pa.kq[i]);
+    } catch (err) {
+      baoTrangThai("danger", err.message || String(err));
+    } finally {
+      state.busy = false;
+      renderPhuongAn();
+      $("phuong-an-ds").children[i].focus();
+    }
+  }
+
   async function runPlan(payload, tuForm = false) {
     if (dangTinh()) return;
     setFormError("");
@@ -935,7 +1030,6 @@
       if (!res.ok) {
         throw new Error(data.loi || `Lỗi máy chủ (${res.status})`);
       }
-      state.sessionId = data.session_id;
       state.chuKyDon = chuKyDon(payload);
       state.chuKyForm = tuForm ? state.chuKyDon : null;
       state.kqDe = Boolean(data.de);
@@ -944,31 +1038,18 @@
       state.sizes = data.sizes || [];
       state.tenChiTiet = data.ten_chi_tiet || [];
       state.gocChoPhep = data.goc_cho_phep || [0, 180];
-      state.erp = data.erp;
-      state.soDoList = data.so_do || [];
-      state.soDoList.forEach(lichSuCua); // bản đầu của mỗi sơ đồ là bố cục vừa giác
-      clearTimeout(state.henRecheck); // thao tác dở dang trên kết quả cũ
-      state.henRecheck = null;
-      state.drag = null;
-      state.activeIndex = 0;
-      state.selectedPieceIdx = null;
-      state.zoom = 1.0;
+      state.phuongAn = (data.phuong_an || []).length ? { ds: data.phuong_an, dang: 0, goc: data.session_id, kq: {} } : null;
 
       // Ghi rõ sơ đồ đang hiện thuộc đề nào, vì ô chọn bên trái có thể đã đổi sang đề khác
-      const phien = data.de ? `Kết quả: ${payload.ten_file}` : `Phiên: ${state.sessionId.slice(0, 8)}`;
+      const phien = data.de ? `Kết quả: ${payload.ten_file}` : `Phiên: ${data.session_id.slice(0, 8)}`;
       $("session-badge").textContent = `${phien} · ${fmtNum(data.thoi_gian_s, 1)} giây`;
       $("session-badge").className = "pill pill-info";
       if (state.tenChiTiet.length) {
         $("piece-names-hint").textContent = "Chi tiết trong rập: " + state.tenChiTiet.join(", ");
       }
       $("kpi-solver").textContent = `Giác thử ${data.so_lan_giac} sơ đồ trong ${fmtNum(data.thoi_gian_s, 1)} giây`;
-      $("cnc-status").classList.add("hidden");
-      baoSuaTay();
-      $("snap-soc").checked = coLuoiSoc(activeSoDo());
-      capNhatPhanTheoLoai();
       $("btn-xuat-de").disabled = !data.de || Boolean(data.de.ty_le);
-      renderAll();
-      loadCncPath();
+      hienKetQua(data);
       // Màn hình hẹp xếp kết quả bên dưới form: cuộn tới để thấy ngay
       if (window.innerWidth <= 1200) $("khung-ket-qua").scrollIntoView({ block: "start" });
     } catch (err) {
@@ -1175,6 +1256,7 @@
   }
 
   async function runMultiRoll() {
+    if (dangTinh()) return;
     setFormError("");
     let payload;
     try {
@@ -1192,6 +1274,7 @@
       return;
     }
     const btn = $("btn-multi-roll");
+    state.busy = true;
     btn.disabled = true;
     btn.setAttribute("aria-busy", "true");
     btn.textContent = "Đang tối ưu đa khổ cuộn...";
@@ -1209,6 +1292,7 @@
     } catch (err) {
       setFormError(err.message || String(err));
     } finally {
+      state.busy = false;
       btn.disabled = false;
       btn.removeAttribute("aria-busy");
       btn.textContent = "Chạy chia đơn đa khổ cuộn";
@@ -1311,6 +1395,7 @@
   }
 
   async function runMultiFabric() {
+    if (dangTinh()) return;
     setFormError("");
     if (capNhatNhacDaMaVai()) {
       const dongY = window.confirm("Rập đang chọn chỉ có một mã vải. Chuyển sang rập sản xuất (rap_mau_sx) có đủ CHINH/LOT/KEO?");
@@ -1335,6 +1420,7 @@
       return;
     }
     const btn = $("btn-multi-fabric");
+    state.busy = true;
     btn.disabled = true;
     btn.setAttribute("aria-busy", "true");
     btn.textContent = "Đang đồng bộ các mã vải...";
@@ -1352,6 +1438,7 @@
     } catch (err) {
       setFormError(err.message || String(err));
     } finally {
+      state.busy = false;
       btn.disabled = false;
       btn.removeAttribute("aria-busy");
       btn.textContent = "Đồng bộ đa mã vải (CHINH/LOT/KEO)";
@@ -1787,7 +1874,7 @@
         napBan(sd, ban);
       } else if (xoay) {
         napBan(sd, ban);
-        bao = ["info", `Mảnh vừa xoay chưa hợp lệ nên chưa lưu: ${lyDo} Sửa tiếp hoặc bấm Hoàn tác.`];
+        bao = ["info", `Mảnh vừa xoay chưa hợp lệ nên chưa lưu: ${lyDo} Kéo tới chỗ đủ trống, xoay cho đủ bộ, hoặc bấm Hoàn tác.`];
       } else {
         napBan(sd, truoc);
         bao = ["danger", `Đã trả về bản hợp lệ gần nhất: ${lyDo}`];
@@ -1995,6 +2082,9 @@
     baoTrangThai("info", "Đang dựng báo cáo sản xuất...");
     try {
       await choKiemXong();
+      if (state.soDoList.some(chuaLuu)) {
+        throw new Error("Có mảnh vừa xoay chưa hợp lệ nên chưa xuất báo cáo. Hãy kéo mảnh tới chỗ đủ trống hoặc bấm Hoàn tác.");
+      }
       const body = goiBaoCao();
       const res = await fetch("/api/export-report", {
         method: "POST",
@@ -2059,6 +2149,7 @@
     $("kpi-ao").textContent = `Cắt ${erp.tong_ao_cat}/${erp.tong_ao_dat} sản phẩm (dư ${fmtNum(erp.ty_le_cat_du_pct, 2)}%)`;
     $("kpi-chi-phi").textContent = fmtMoney(erp.tong_chi_phi_dong);
     $("kpi-cp-ao").textContent = `Chi phí/áo: ${fmtMoney(erp.chi_phi_moi_ao_dong)}`;
+    if (!coSoDo && state.preCosting) $("kpi-solver").textContent = `Báo giá nhanh trong ${fmtNum(state.preCosting.thoi_gian_giay, 1)} giây`;
     $("kpi-hieu-suat").textContent = `${fmtNum(erp.hieu_suat_tb_pct, 2)}%`;
 
     const statusEl = $("kpi-status");
@@ -2162,6 +2253,7 @@
       ["Lượng vải thừa", `<strong>${fmtNum(c.vai_thua_m, 2)}</strong> m`],
       ["Thời gian xử lý", `<strong>${fmtNum(state.giayTinh / 60, 2)}</strong> phút (${fmtNum(state.giayTinh, 0)} giây)`],
     ];
+    renderPhuongAn();
     $("chi-tieu-than").innerHTML = hang.map(([ten, gt], i) => `<tr><td class="num">${i + 1}</td><th scope="row">${ten}</th><td>${gt}</td></tr>`).join("");
     for (const o of document.querySelectorAll("#size-summary-body [data-dinh-muc]")) {
       const v = c.dinh_muc_co_m[o.dataset.dinhMuc];
@@ -2815,7 +2907,7 @@
       } else if (ev.key === "Tab") {
         const ds = khung.querySelectorAll('button:not(:disabled), textarea:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])');
         const [dau, cuoi] = [ds[0], ds[ds.length - 1]];
-        if (document.activeElement === (ev.shiftKey ? dau : cuoi)) {
+        if (!khung.contains(document.activeElement) || document.activeElement === (ev.shiftKey ? dau : cuoi)) {
           ev.preventDefault();
           (ev.shiftKey ? cuoi : dau).focus();
         }
@@ -2823,6 +2915,8 @@
     });
     return { dong, mo(nut, tieuDiem) { nutMo = nut; khung.classList.remove("hidden"); tieuDiem.focus(); } };
   }
+
+  const coKhungMo = () => Boolean(document.querySelector(".modal:not(.hidden)")); // phím tắt của sơ đồ phải im
 
   function initEvents() {
     // Ô sai nằm trong phần thu gọn hoặc tab ẩn thì phải mở ra, nếu không trình duyệt chặn nút Chạy mà không báo gì
@@ -2988,8 +3082,8 @@
     $("btn-undo").addEventListener("click", () => buocLichSu(-1));
     $("btn-redo").addEventListener("click", () => buocLichSu(1));
     window.addEventListener("keydown", (ev) => {
-      if (!(ev.ctrlKey || ev.metaKey) || ev.altKey || !state.soDoList.length) return;
-      if (ev.target.closest && ev.target.closest("input:not([type=checkbox]), textarea, select, .modal")) return; // để ô nhập tự hoàn tác
+      if (!(ev.ctrlKey || ev.metaKey) || ev.altKey || !state.soDoList.length || coKhungMo()) return;
+      if (ev.target.closest && ev.target.closest("input:not([type=checkbox]), textarea, select")) return; // để ô nhập tự hoàn tác
       const phim = ev.key.toLowerCase();
       if (phim !== "z" && phim !== "y") return;
       ev.preventDefault();
@@ -3002,6 +3096,10 @@
     $("btn-optimize-marker").addEventListener("click", runOptimizeMarker);
     $("show-splice").addEventListener("change", renderSplice);
     $("btn-pareto").addEventListener("click", runPareto);
+    $("phuong-an-ds").addEventListener("click", (ev) => {
+      const nut = ev.target.closest(".phuong-an");
+      if (nut) chonPhuongAn(Number(nut.dataset.so));
+    });
 
     // Thu phóng SVG
     $("btn-zoom-in").addEventListener("click", () => {
@@ -3025,7 +3123,7 @@
 
     // Phím mũi tên dời mảnh đang chọn (1 mm hoặc 10 mm khi giữ Shift)
     window.addEventListener("keydown", async (ev) => {
-      if (state.selectedPieceIdx === null || state.drag) return;
+      if (state.selectedPieceIdx === null || state.drag || coKhungMo()) return;
       const tag = (ev.target && ev.target.tagName || "").toLowerCase();
       if (tag === "input" || tag === "textarea" || tag === "select") return;
       const step = ev.shiftKey ? 10 : 1;

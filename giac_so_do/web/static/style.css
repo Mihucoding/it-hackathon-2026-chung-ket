@@ -1116,6 +1116,11 @@ summary.card-title[data-chu-thich] {
 }
 
 .pill-muted,
+.badge-info {
+  background: var(--primary);
+  color: #fff;
+}
+
 .badge-muted {
   background: var(--surface-subtle);
   color: var(--muted);
@@ -1183,6 +1188,69 @@ summary.card-title[data-chu-thich] {
   font-size: 13px;
   color: var(--muted);
   line-height: 1.3;
+}
+
+/* Các phương án: mỗi nút một cách cắt, phương án đang dùng viền đậm */
+.phuong-an-ds {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+  gap: 10px;
+}
+
+.phuong-an {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.phuong-an:hover {
+  border-color: var(--primary);
+}
+
+.phuong-an.active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+.phuong-an[aria-busy="true"] {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.pa-ten {
+  font-weight: 600;
+}
+
+.pa-hs {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--text);
+}
+
+.pa-nhan {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 3px;
+}
+
+/* Thông báo nằm dưới hình: màn thấp thì dính vào đáy màn hình để luôn thấy */
+#cnc-status {
+  position: sticky;
+  bottom: 8px;
+  z-index: 4;
 }
 
 /* ============================================================================

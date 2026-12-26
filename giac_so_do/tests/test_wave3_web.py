@@ -454,6 +454,45 @@ class TestGiaoDien(unittest.TestCase):
         khung = lambda h: {" ".join(x.split()[2:]) for x in re.findall(r'viewBox="([^"]+)"', h)}  # noqa: E731
         self.assertEqual((len(khung(s)), len(khung(chung))), (2, 1))
 
+    @unittest.skipUnless(os.path.exists(JSC), "không có JavaScriptCore")
+    def test_cac_phuong_an(self) -> None:
+        """Bấm phương án khác thì lấy từ máy chủ một lần, quay lại vẫn còn phần chỉnh tay; nhãn tính theo số đang có."""
+        kq = self._chay_js("  // Đưa một phiên (kết quả vừa chạy", "  async function runPlan", """
+        const cl = () => ({toggle(_, an) { this.an = an; }, add() {}});
+        for (const id of ["phuong-an-card", "cnc-status"]) $(id).classList = cl();
+        const nut = [0, 1, 2].map(() => ({setAttribute() {}, focus() {}}));
+        phanTu["phuong-an-ds"] = {children: nut};
+        const lichSuCua = () => {}, baoSuaTay = () => {}, coLuoiSoc = () => false, capNhatPhanTheoLoai = () => {}, baoTrangThai = (...x) => { throw x; };
+        const dangTinh = () => state.busy, choKiemXong = async () => {}, clearTimeout = () => {};
+        // Mỗi sơ đồ giả mang sẵn chỉ tiêu của cả phương án
+        const tinhChiTieu = ([sd]) => sd.ct;
+        const ct = (hs, vai, ban) => ({hieu_suat_pct: hs, tong_vai_m: vai, so_so_do: 1, so_ban: ban});
+        const so_do = (...x) => [{ct: ct(...x), hop_le: true}];
+        const nhan = () => $("phuong-an-ds").innerHTML.split("</button>").slice(0, 3)
+          .map((o) => [...o.matchAll(/badge-\\w+">([^<]+)/g)].map((m) => m[1]).join(","));
+        (async () => {
+          const ra = [];
+          state.phuongAn = {ds: [ct(86, 100, 7), ct(85, 101, 2), ct(84, 102, 7)], dang: 0, goc: "g", kq: {}};
+          hienKetQua({session_id: "g", erp: {}, so_do: so_do(86, 100, 7)}); renderPhuongAn(); ra.push(nhan());
+          traLoi = {ok: true, json: async () => ({session_id: "p2", erp: {}, so_do: so_do(85, 101, 2)})};
+          await chonPhuongAn(1); ra.push([state.sessionId, goiDi.length, goiDi[0][0], goiDi[0][1], state.busy]);
+          state.soDoList[0].ct = ct(86.5, 99.5, 2); renderPhuongAn(); ra.push(nhan(), $("phuong-an-ds").innerHTML.includes("thêm 0.50 m"));
+          await chonPhuongAn(0); await chonPhuongAn(1); ra.push([goiDi.length, state.soDoList[0].ct.hieu_suat_pct]);
+          state.busy = true; await chonPhuongAn(2); ra.push(state.phuongAn.dang); state.busy = false;
+          state.phuongAn = null; renderPhuongAn(); ra.push($("phuong-an-card").classList.an);
+          print(JSON.stringify(ra));
+        })().catch((e) => print(JSON.stringify(`${e}`)));
+        """)
+        self.assertEqual(kq, [
+            ["Đang dùng,Hiệu suất cao nhất", "Ít bàn nhất", ""], ["p2", 1, "/api/phuong-an", {"session_id": "g", "so": 1}, False],
+            ["", "Đang dùng,Hiệu suất cao nhất,Ít bàn nhất", ""], True, [1, 86.5], 1, True])
+
+    @unittest.skipUnless(os.path.exists(JSC), "không có JavaScriptCore")
+    def test_ten_co_khong_chen_duoc_thuoc_tinh(self) -> None:
+        kq = self._chay_js("  function escapeAttr(", "  function parseKheRieng(", """
+        print(JSON.stringify([escapeHtml('S" onmouseover="x'), escapeAttr('<a "b"&')]));""")
+        self.assertEqual(kq, ["S&quot; onmouseover=&quot;x", "&lt;a &quot;b&quot;&amp;"])
+
     def test_so_mac_dinh_khong_bi_trinh_duyet_chan(self) -> None:
         """Giá trị mặc định phải nằm trên bước nhảy tính từ min, nếu không trình duyệt chặn nút Chạy ở tab DXF."""
         so = {i: o for i, o in self.cay.id.items() if o.get("type") == "number" and o.get("value")}

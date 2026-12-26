@@ -28,6 +28,7 @@ DAI_BAN_DE_XUAT = 10_000.0  # mm
 HIEU_SUAT_UOC = 0.86
 HIEU_SUAT_THAP = 0.75  # dùng khi suy chiều dài bàn từ số bộ: thà dư bàn còn hơn không xếp vừa
 LOP_TRAN = 100  # số lớp đề xuất nhiều nhất, bằng mặc định sẵn có của CauHinh; người dùng vẫn nhập cao hơn được
+SO_CHI_TIET_TOI_DA = 5000  # số mục trong pieces; nhiều hơn thì máy chủ và trình duyệt đều đứng
 BO_TRAN = 50  # giới hạn `ao_toi_da` của bộ lập kế hoạch
 
 
@@ -124,18 +125,22 @@ def doc_de(d: Any) -> DeThi:
     if not dat:
         raise LoiDe("Đơn hàng chưa có cỡ nào có số lượng lớn hơn 0")
 
+    if len(d["pieces"]) > SO_CHI_TIET_TOI_DA:
+        raise LoiDe(f"File đề có {len(d['pieces'])} mục trong pieces, nhiều hơn mức {SO_CHI_TIET_TOI_DA} mà phần mềm nhận")
     rap: dict[str, list[ChiTiet]] = {co: [] for co in dat}
+    da_co: set[tuple[str, str]] = set()
     so_luong: dict[str, dict[str, int]] = {}  # {chi tiết: {cỡ: số lượng}}, gồm cả cỡ không đặt để đối chiếu
     for i, p in enumerate(d["pieces"], 1):
         c = _chi_tiet(p, i)
         so_luong.setdefault(c.ten, {}).setdefault(c.size, c.so_luong)
         if c.size not in rap:
             continue  # cỡ không đặt hàng thì không phải cắt
-        if any(c.ten == x.ten for x in rap[c.size]):
+        if (c.ten, c.size) in da_co:
             raise LoiDe(f"Chi tiết {c.ten} cỡ {c.size} bị lặp trong pieces")
         cao = max(y for _, y in c.hinh)
         if cao > W:
             raise LoiDe(f"Chi tiết {c.ten} cỡ {c.size} rộng {cao:g} mm, lớn hơn khổ vải {W:g} mm")
+        da_co.add((c.ten, c.size))
         rap[c.size].append(c)
     for co, ds in rap.items():
         if not ds:

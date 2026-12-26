@@ -33,6 +33,9 @@ Sửa mã C++ xong phải biên dịch lại. Đứng ở thư mục gốc của
    và chiều dài bàn cắt cho ô để trống.
 2. **Lập kế hoạch** (`giac/vong_lap.py`, `giac/ke_hoach.py`): chọn các sơ đồ và số lớp để cắt đúng số lượng từng cỡ, bằng CP-SAT và GLOP của OR-Tools.
    Giác thử, lấy chiều dài thật, chọn lại, đến khi kế hoạch không tốt hơn hoặc hết lượt thử.
+   Từ những sơ đồ đã giác, ghép ra tối đa 4 phương án, mỗi phương án dùng một bộ sơ đồ khác nhau, tất cả đều cắt đúng đơn
+   và qua bộ kiểm. Phương án hiệu suất cao nhất được chọn sẵn; bằng nhau thì lấy phương án ít bàn hơn. Đơn quá nhỏ có thể không đủ 3 cách ghép,
+   khi đó trang nói rõ.
 3. **Giác từng sơ đồ** (`giac/giac.py`, `giac/quy_tac.py`): gọi lõi C++ `nest`. Lõi thứ hai `nest_giac` lo góc riêng từng chi tiết, khóa mảnh, nén chặt,
    và giác thay khi `nest` không xếp vừa.
 4. **Kiểm lại**: `giac/kiem_tra.py` kiểm số lượng, giới hạn và góc xoay. `../src/verifier.py` kiểm số mảnh, hình dạng và chồng lấn
@@ -54,6 +57,8 @@ và số lượng.
   "đã sửa số bộ", vì kết quả không còn khớp `order` của đề gốc.
 - Khe giữa các chi tiết mặc định là 0 mm, tức được chạm nhau như đề. Người dùng đặt được từ 0 đến 20 mm; sơ đồ, sửa tay và file kết quả
   đều được kiểm theo khe này. Không tính khoảng cách tới mép vải.
+- Người dùng đổi sang phương án khác bằng một lần bấm. Mỗi phương án giữ riêng phần chỉnh tay và lịch sử; báo cáo và file kết quả theo phương án
+  đang xem.
 - Người dùng chọn chiều hướng và thời gian tính, kéo hoặc xoay từng mảnh, khóa mảnh rồi giác lại phần còn lại.
 - Mỗi lần dời mảnh, máy chủ kiểm lại cả sơ đồ. Hợp lệ thì lưu thành một bản trong lịch sử (tối đa 50 bản mỗi sơ đồ), không hợp lệ thì
   mảnh tự về bản hợp lệ gần nhất. Có nút **Hoàn tác** (Ctrl+Z), **Làm lại** (Ctrl+Shift+Z) và **Đặt lại gốc** để về bố cục phần mềm đã giác.
@@ -78,7 +83,7 @@ tests/stress/        đề khó để thử lõi giác
 
 Sản phẩm phát triển tiếp từ mã đội đã công khai ngày 25/12/2026: hai lõi giác C++, phần chia đơn hàng, web nhập rập DXF.
 Làm mới trong giờ thi: đọc đề chung kết, đề xuất giới hạn, nối ba chế độ hướng và góc riêng của đề vào bộ giác có sẵn,
-cho chi tiết chạm nhau hoặc cách nhau một khe do người dùng đặt, tự bớt số bộ khi sơ đồ không vừa bàn cắt, tự thêm sơ đồ một bộ khi chưa ghép đủ đơn, xem hình chi tiết đầu vào, giác một sơ đồ theo tỷ lệ, bảng chỉ tiêu, xuất file kết quả, lịch sử sửa tay và giao diện tương ứng.
+cho chi tiết chạm nhau hoặc cách nhau một khe do người dùng đặt, tự bớt số bộ khi sơ đồ không vừa bàn cắt, tự thêm sơ đồ một bộ khi chưa ghép đủ đơn, xem hình chi tiết đầu vào, so nhiều phương án, giác một sơ đồ theo tỷ lệ, bảng chỉ tiêu, xuất file kết quả, lịch sử sửa tay và giao diện tương ứng.
 
 Nguồn, commit và lệnh xem từng dòng khác nhau: [MA_CO_SAN.md](MA_CO_SAN.md). Công cụ AI: [AI_USAGE.md](AI_USAGE.md).
 

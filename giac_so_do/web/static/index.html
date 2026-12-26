@@ -85,7 +85,7 @@
 
           <section class="card" data-chu-thich="Giới hạn của xưởng. Phần mềm tự đề xuất ba số đầu theo đơn này; số nào bạn tự nhập thì kết quả không bao giờ vượt quá. Khe mặc định là 0 như đề.">
             <h2 class="card-title">Giới hạn của xưởng</h2>
-            <p class="hint de-ghi-chu">Đã điền sẵn theo đơn này. Sửa ô nào thì dùng số của bạn; xóa trống để lấy lại đề xuất.</p>
+            <p class="hint de-ghi-chu">Tự điền theo đơn. Sửa ô nào thì dùng số của bạn; xóa trống để lấy lại đề xuất.</p>
             <div class="field hang" data-viec="ca_don" data-chu-thich="Số lớp vải nhiều nhất được chồng lên nhau trong một lần trải. Càng nhiều lớp thì càng ít bàn trải, nhưng máy cắt phải cắt được độ dày đó.">
               <label for="de-lop">Số lớp tối đa trên một bàn trải</label>
               <input type="number" id="de-lop" class="de-gioi-han" min="1" step="1" placeholder="Tự đề xuất" />
@@ -486,6 +486,12 @@
         </div>
       </div>
 
+      <!-- Các phương án của file đề, ghép từ những sơ đồ đã giác -->
+      <section id="phuong-an-card" class="card hidden">
+        <h2 class="card-title" data-chu-thich="Các cách cắt khác nhau cho cùng đơn này, cách nào cũng cắt đúng số lượng từng cỡ và đã qua bộ kiểm. Mỗi phương án giữ riêng phần chỉnh tay của nó.">Các phương án <span id="phuong-an-ghi-chu" class="hint"></span></h2>
+        <div id="phuong-an-ds" class="phuong-an-ds" role="group" aria-label="Chọn phương án cắt"></div>
+      </section>
+
       <!-- Chọn sơ đồ & nút xuất -->
       <section class="card workspace-card">
         <div class="card-head marker-header">
@@ -579,7 +585,7 @@
               <rect x="132" y="24" width="18" height="14" rx="1" fill="#fee2e2" stroke="#dc2626" stroke-width="1.2" stroke-dasharray="3 2"/>
             </svg>
             <p class="empty-title">Sẵn sàng hiển thị sơ đồ cắt vector</p>
-            <p class="empty-desc" data-nguon="de">Đề và các giới hạn đã điền sẵn ở cột trái. Bấm <strong>nút xanh ở cuối cột trái</strong> để xem sơ đồ cắt, hoặc chọn đề khác trước khi chạy.</p>
+            <p class="empty-desc" data-nguon="de">Chọn đề ở cột trái rồi bấm <strong>Chạy chia đơn &amp; giác</strong>. Các giới hạn tự điền theo đề, sửa ô nào tùy bạn.</p>
             <p class="empty-desc hidden" data-nguon="dxf">Cấu hình đơn hàng ở cột trái rồi bấm <strong>Chạy chia đơn &amp; giác</strong>, hoặc nhấn <strong>Demo sọc + lỗi</strong> ở thẻ Rập mẫu để xem nhanh.</p>
             <div class="empty-steps hidden" data-nguon="dxf">
               <span class="empty-step"><strong>1</strong> Chọn rập &amp; size</span>
