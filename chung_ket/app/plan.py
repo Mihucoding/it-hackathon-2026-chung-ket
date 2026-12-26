@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 import traceback
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
@@ -20,7 +21,7 @@ from ortools.linear_solver import pywraplp
 from ortools.sat.python import cp_model
 
 from .model import Problem
-from .nest import Marker, NestError, NestJob, Settings, SoDoJob, so_do_can
+from .nest import Marker, NestError, NestJob, Settings, SoDoJob, nester_available, so_do_can
 
 TABLE = 10_000.0  # mm, mức dài nhất tự chọn khi người dùng không nhập bàn cắt
 UNIT = 1000  # quy hoạch nguyên tính theo phần nghìn mm
@@ -70,7 +71,9 @@ def ratios(problem: Problem, kmax: int) -> list[tuple[int, ...]]:
     if math.prod(c + 1 for c in caps) > 200_000:
         kmax = 2
         caps = [min(2, c) for c in caps]
-    out = [r for r in itertools.product(*(range(c + 1) for c in caps)) if 0 < sum(r) <= kmax]
+    # Ghép từng k bộ chứ không duyệt mọi bộ số lượng: 16 cỡ thì cách kia phải qua 43 triệu tổ hợp để lấy 152
+    many = (Counter(c) for k in range(1, kmax + 1) for c in itertools.combinations_with_replacement(range(len(caps)), k))
+    out = [tuple(m[i] for i in range(len(caps))) for m in many if all(caps[i] >= n for i, n in m.items())]
     return sorted(out, key=lambda r: (sum(r), [-x for x in r]))
 
 
@@ -247,9 +250,10 @@ class Planner:
         """Vòng lặp của đội vừa có kế hoạch tốt hơn: ghi lại để vẽ biểu đồ và báo cho giao diện."""
         with self.lock:
             self._harvest()
-            fabric = self.loop.vai(self.loop.re_nhat())
+            best = self.loop.re_nhat()
+            fabric = self.loop.vai(best) if best else math.inf
             if fabric < self.fabric - 1e-6:
-                self.current, self.fabric = dict(self.loop.re_nhat()), fabric
+                self.current, self.fabric = dict(best), fabric
                 self.history.append((self.elapsed(), fabric))
                 if self.on_change:
                     self.on_change(self)
@@ -262,7 +266,8 @@ class Planner:
         """Giác nhanh mọi tỷ lệ 1 đến 3 bộ, mỗi luồng một sơ đồ, hai lõi thay nhau."""
         todo = [r for r in self.short if self.is_short(r)]
         rate = secs * self.workers / sum(self.area[r] for r in todo)
-        self._parallel([(self.cols[r], rate * self.area[r], "new") for r in todo], secs * 1.3)
+        # `_parallel` bỏ lượt từ 0,2 giây trở xuống: nhiều cỡ mà ít giờ thì mỗi sơ đồ vẫn phải được giác
+        self._parallel([(self.cols[r], max(0.21, rate * self.area[r]), "new") for r in todo], secs * 1.3)
 
     def is_short(self, ratio: tuple[int, ...]) -> bool:
         """Sơ đồ thuộc chặng ngắn: tối đa 3 bộ, hoặc dài không quá vài bộ thường khi bộ rập nhỏ."""
@@ -299,7 +304,7 @@ class Planner:
         seed = 1 + self.seed * 104_729 + c.runs * 7919 + sum(k * 31**i for i, k in enumerate(c.ratio))
         try:
             self._nest(c, secs, how, seed)
-        except NestError as e:
+        except (NestError, OSError) as e:
             c.failed = str(e)
             if sum(c.ratio) == 1:
                 self.message = str(e)
@@ -427,6 +432,11 @@ class Planner:
         if self.cores in ("so_do", "nester"):
             old_core = self.cores == "so_do"
             warm = warm and not old_core
+        nester = nester_available()
+        if not nester:
+            if not so_do_can(self.p, self.st, ratio):
+                raise NestError("Máy này không chạy được lõi giác nào.")
+            old_core, press = True, bool(warm)
         if press:
             job = SoDoJob(self.p, ratio, self.st, secs, seed, start=c.marker, loose=self.can_loosen)
         elif old_core:
@@ -439,7 +449,8 @@ class Planner:
             if self.stop_event.is_set() or self._left() < (-3 if old_core else 0.1):
                 job.stop()
         if old_core and not press and self._loose(c.ratio, job.marker):
-            retry = NestJob(self.p, ratio, self.st, RETRY, seed)
+            retry = (NestJob(self.p, ratio, self.st, RETRY, seed) if nester else
+                     SoDoJob(self.p, ratio, self.st, RETRY, seed + 1, loose=self.can_loosen))
             if retry.best() and (job.marker is None or retry.marker.length < job.marker.length):
                 job = retry
         if job.marker is None:
@@ -531,6 +542,8 @@ class Planner:
         cost = {r: (self.cols[r].spare.length - self.cols[r].marker.length) * n for r, n in best.items() if self.cols[r].spare}
         for r in sorted(cost, key=cost.get):
             yield r, self.cols[r].spare
+        if not nester_available():
+            return
         for seed in range(1, 4):
             for r in sorted(best, key=best.get):
                 yield r, NestJob(self.p, {s: k for s, k in zip(self.p.sizes, r) if k}, self.st, RETRY, seed).best()

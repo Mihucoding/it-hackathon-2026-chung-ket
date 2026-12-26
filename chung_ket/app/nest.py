@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import platform
 import subprocess
 import tempfile
 import threading
@@ -159,6 +160,17 @@ class NestJob:
         return self.marker
 
 
+def nester_available() -> bool:
+    """Lõi nester chỉ chạy trên CPU x86 có AVX2 và FMA; máy khác (ví dụ Mac ARM) thì chỉ dùng lõi so-do."""
+    if platform.machine().lower() not in ("x86_64", "amd64") or not os.access(ENGINE, os.X_OK):
+        return False
+    try:
+        from numpy._core._multiarray_umath import __cpu_features__ as cpu
+    except ImportError:
+        return False
+    return bool(cpu.get("AVX2") and cpu.get("FMA3"))
+
+
 def _old_core() -> Path:
     """Bản biên dịch PGO nhanh hơn, nên dùng khi có; không thì dùng bản thường."""
     base, ext = ROOT.parent / "solver_cpp" / "bin", ".exe" if os.name == "nt" else ""
@@ -171,17 +183,15 @@ LOOSE = ("--quet", "3", "--phat-can", "1")  # xoay riêng từng chi tiết: b�
 SO_DO_MODE = {"one_way": "mot_chieu", "set_way": "moi_bo", "free": "manh_180"}
 
 
-def fixed_angles(problem: Problem, st: Settings, sizes) -> dict[int, int] | None:
-    """Góc của từng chi tiết khi người dùng đã đặt góc cho MỌI chi tiết của các cỡ này; còn chi tiết để tự chọn thì trả None."""
+def pinned_angles(problem: Problem, st: Settings, sizes) -> dict[int, int]:
+    """Góc của các chi tiết mà người dùng đã đặt góc riêng, trong những cỡ này."""
     got = {k: pin_of(problem, st, k) for k, p in enumerate(problem.pieces) if p.size in sizes}
-    return got if None not in got.values() else None
+    return {k: rot for k, rot in got.items() if rot is not None}
 
 
 def so_do_can(problem: Problem, st: Settings, sizes, items: list[Placed] | None = None) -> bool:
-    """Lõi so-do (kế thừa từ vòng trước) không biết khóa vị trí, và chỉ theo được góc ghim khi mọi chi tiết đều đã ghim."""
-    if not SO_DO.exists() or any(it.locked or it.pin is not None for it in items or []):
-        return False
-    return st.mode != "free" or not st.pins or fixed_angles(problem, st, sizes) is not None
+    """Lõi so-do theo được góc ghim theo tên chi tiết, còn góc và vị trí khóa riêng từng mảnh thì chưa nối vào."""
+    return SO_DO.exists() and not any(it.locked or it.pin is not None for it in items or [])
 
 
 def _centroid(v: list[tuple[float, float]]) -> tuple[float, float]:
@@ -190,17 +200,18 @@ def _centroid(v: list[tuple[float, float]]) -> tuple[float, float]:
     return tuple(sum((a[i] + b[i]) * c for a, b, c in zip(v, v[1:] + v[:1], cross)) / total for i in (0, 1))
 
 
-def _raw_layout(problem: Problem, st: Settings, start: Marker, kinds: dict[int, int], way: str) -> str:
+def _raw_layout(problem: Problem, st: Settings, start: Marker, kinds: dict[int, int], way: str, pinned=()) -> str:
     """Bản xếp thô để lõi so-do ép tiếp: dòng đầu là "1 chiều_dài", mỗi chi tiết một dòng "loại góc x y" với x, y là trọng tâm.
 
     Theo "mỗi bộ 1 chiều" thì chi tiết thứ k có hai loại: 2k để xuôi và 2k+1 quay ngược; các chế độ khác chỉ có loại k.
+    `pinned`: các chi tiết đã ghim góc, rập của chúng được xoay sẵn nên góc ghi ở đây là 0.
     """
     rows = [f"1 {start.length!r}"]
     for it in start.items:
         cx, cy = _centroid(problem.pieces[it.piece].vertices)
         k, turned, sign = kinds[it.piece], it.rot == 180, -1 if it.rot == 180 else 1
         kind = 2 * k + turned if way == "set_way" else k
-        angle = math.pi if turned and way == "free" else 0.0
+        angle = math.pi if turned and way == "free" and it.piece not in pinned else 0.0
         rows.append(f"{kind} {angle!r} {it.x + sign * cx!r} {it.y - st.margin + sign * cy!r}")
     return "\n".join(rows) + "\n"
 
@@ -229,13 +240,14 @@ class SoDoJob:
         """start: ép tiếp từ bản đang có, của lõi nào cũng được. loose: chế độ tự do, cho từng chi tiết xoay riêng."""
         self.problem, self.st, self.ratio, self.marker, self.error, self.t0 = problem, st, ratio, None, None, time.monotonic()
         self.dir = tempfile.TemporaryDirectory(prefix="sodo")
-        # Đã ghim góc mọi chi tiết: xoay rập trước rồi giác một chiều, góc thật được suy lại từ vị trí các đỉnh.
-        fixed = (fixed_angles(problem, st, ratio) if st.mode == "free" and st.pins else None) or {}
-        shape = {k: [(-x, -y) for x, y in p.vertices] if fixed.get(k) == 180 else p.vertices for k, p in enumerate(problem.pieces)}
+        # Chi tiết đã ghim góc: xoay rập trước rồi cấm lõi xoay tiếp, góc thật được suy lại từ vị trí các đỉnh.
+        pinned = pinned_angles(problem, st, ratio) if st.mode == "free" and st.pins else {}
+        fixed = pinned and len(pinned) == sum(p.size in ratio for p in problem.pieces)
+        shape = {k: [(-x, -y) for x, y in p.vertices] if pinned.get(k) == 180 else p.vertices for k, p in enumerate(problem.pieces)}
         # Chế độ tự do vẫn dựng theo "mỗi bộ 1 chiều": hợp lệ, và lõi này dựng tự do từ đầu kém hơn 0,6 điểm (đo 8 sơ đồ ngắn).
-        way = "one_way" if fixed or st.mode == "one_way" else "free" if loose else "set_way"
+        way = "one_way" if fixed or st.mode == "one_way" else "free" if loose or pinned or (st.mode == "free" and st.pins) else "set_way"
         don = {"W": problem.W - 2 * st.margin, "huong": SO_DO_MODE[way], "khe": st.gap, "sizes": [
-            {"size": s, "sets": n, "pieces": [{"id": str(k), "quantity": p.quantity, "vertices": shape[k]}
+            {"size": s, "sets": n, "pieces": [{"id": str(k), "quantity": p.quantity, "vertices": shape[k], **({"goc": 0} if k in pinned else {})}
                                                for k, p in enumerate(problem.pieces) if p.size == s]} for s, n in ratio.items()]}
         src, self.out = Path(self.dir.name) / "don.json", Path(self.dir.name) / "ra.json"
         src.write_text(json.dumps(don))
@@ -244,7 +256,7 @@ class SoDoJob:
         if start:
             kinds = [int(p["id"]) for size in don["sizes"] for p in size["pieces"]]
             raw = src.with_name("tho.txt")
-            raw.write_text(_raw_layout(problem, st, start, {k: i for i, k in enumerate(kinds)}, way))
+            raw.write_text(_raw_layout(problem, st, start, {k: i for i, k in enumerate(kinds)}, way, pinned))
             extra = (*extra, "--load-start", str(raw))
         self.proc = subprocess.Popen([str(SO_DO), "so-do", str(src), str(self.out), "--time", f"{seconds:.2f}", "--threads", str(threads), "--seed", str(seed), "--quiet",
                                       *shared_tables(problem), *extra],

@@ -12,7 +12,6 @@ import json
 import math
 import subprocess
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Sequence
@@ -20,7 +19,7 @@ from typing import Any, Callable, Iterable, Mapping, Sequence
 from .cau_hinh import CHE_DO_CANH_SOI, CauHinh, CuonVai
 from .doc_rap import ChiTiet, bien_doi
 from .giac import (NGUONG_SONG_SONG_S, SoDo, ViTri, _quy_tac_goc, co_canh_soc, co_the_dung_nfp, dinh_dat,
-                   giac as _giac_loi, goi_nest_nfp, hinh_theo_ma)
+                   giac as _giac_loi, goi_nest_nfp, hinh_theo_ma, tho_con)
 from .hinh_hoc import DaGiac, Diem, dien_tich as _dt_da_giac, doi, hop_bao, noi_da_giac, phong_xy, xoay
 from .ty_le import TyLe, dien_tich
 
@@ -510,7 +509,7 @@ def giac_cung_chieu_ao(rap: Rap, ty_le: TyLe, cfg: CauHinh, ham_giac: HamGiac) -
                 if cfg_w6.luong >= 2 and len(chon) >= 2:
                     lp = max(1, cfg_w6.luong // 2)
                     dsl = [max(1, cfg_w6.luong - lp), lp]
-                    with ThreadPoolExecutor(max_workers=2) as tho:
+                    with tho_con(2) as tho:
                         rs = list(tho.map(lambda p: _goi(ham_giac, r2, tuple(n - q for n, q in zip(ty_le, p[0])) + p[0],
                                                          replace(cn, luong=p[1])), zip(chon, dsl)))
                 else:
@@ -525,7 +524,7 @@ def giac_cung_chieu_ao(rap: Rap, ty_le: TyLe, cfg: CauHinh, ham_giac: HamGiac) -
             else:
                 l_nfp = max(1, cfg.luong // 2)
                 l_w6 = max(1, cfg.luong - l_nfp)
-                with ThreadPoolExecutor(max_workers=2) as tho:
+                with tho_con(2) as tho:
                     f_nfp = tho.submit(goi_nest_nfp, rap, ty_le, replace(cfg, luong=l_nfp))
                     f_w6 = tho.submit(_wave6_chia, replace(cfg, luong=l_w6))
                     sd_nfp, sd_w6 = f_nfp.result(), f_w6.result()
@@ -573,7 +572,7 @@ def giac_cung_chieu_ao(rap: Rap, ty_le: TyLe, cfg: CauHinh, ham_giac: HamGiac) -
             luong_phu = max(1, cfg.luong // 4)
             ds_luong = [max(2, cfg.luong - 2 * luong_phu), luong_phu, luong_phu]
         nhiem_vu = [(_tl_mo_rong(q), replace(cfg_nen, luong=l)) for q, l in zip(chon_chia, ds_luong)]
-        with ThreadPoolExecutor(max_workers=len(nhiem_vu)) as tho:
+        with tho_con(len(nhiem_vu)) as tho:
             kq = list(tho.map(lambda nv: _goi(ham_giac, rap_2, nv[0], nv[1]), nhiem_vu))
     else:
         # Ít luồng: tránh chia đôi thời gian khi ngắn; chia bất đối xứng 75% / 25% khi đủ dài

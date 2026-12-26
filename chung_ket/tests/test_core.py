@@ -1,7 +1,10 @@
 import copy
+import itertools
 import json
+import math
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -10,7 +13,7 @@ from app.drawing import report_html
 from app.edit import check_marker, missing_pieces, nest_marker, suggest_ratio
 from app.model import InputError, parse
 from app.nest import Settings, SoDoJob, nest
-from app.plan import Infeasible, Limits, Plan, Planner, Row
+from app.plan import Infeasible, Limits, Plan, Planner, Row, ratios
 from app.report import export, metrics
 from tests.make_cases import BROKEN, build
 
@@ -264,6 +267,34 @@ def test_cutting_plan_report():
     plan = Planner(p, Settings("set_way"), Limits(), 5).run()[0]
     page = report_html(p, plan, Settings("set_way"), Limits(max_plies=100), 5)
     assert all(f"{k}. " in page for k in range(1, 9)) and page.count("<svg") == len(plan.rows) and "người dùng nhập" in page
+
+
+# ---- đơn nhiều cỡ, đơn rất lớn ----
+def test_ratios_with_many_sizes():
+    """Liệt kê đủ và đúng thứ tự như duyệt hết mọi bộ số lượng, mà 24 cỡ vẫn xong ngay."""
+    for order, kmax in (([5, 1, 2, 9], 4), ([3, 2, 9, 8, 1], 6), ([9] * 8, 6)):
+        p = SimpleNamespace(order=dict(enumerate(order)), sizes=list(range(len(order))))
+        caps = [min(kmax, n) for n in order]
+        if math.prod(c + 1 for c in caps) > 200_000:
+            kmax, caps = 2, [min(2, c) for c in caps]
+        every = [r for r in itertools.product(*(range(c + 1) for c in caps)) if 0 < sum(r) <= kmax]
+        assert ratios(p, kmax if len(order) < 8 else 6) == sorted(every, key=lambda r: (sum(r), [-x for x in r]))
+    start = time.monotonic()
+    assert len(ratios(SimpleNamespace(order=dict.fromkeys(range(24), 9), sizes=list(range(24))), 6)) == 24 + 300
+    assert time.monotonic() - start < 1
+
+
+@pytest.mark.parametrize("order,lim", [({"S": 24_000, "M": 31_000, "L": 17_000}, Limits()),
+                                       (dict.fromkeys(map(str, range(26, 42)), 30), Limits(max_sets=2))])
+def test_long_marker_loop_starts_without_a_first_plan(order, lim):
+    """Bộ chọn đầu tiên không kịp ra kế hoạch thì vòng lặp sơ đồ dài lấy kế hoạch của bộ chọn chính rồi chạy tiếp."""
+    raw = RECT | {"W": 1000, "order": order, "pieces": [{"id": k, "size": s, "quantity": 2, "vertices": [[0, 0], [w + 5 * i, 0], [w + 5 * i, 300], [40, 330]]}
+                                                          for i, s in enumerate(order) for k, w in (("A", 210), ("B", 330))]}
+    p = parse(raw)
+    planner = Planner(p, Settings("free"), lim, 8)
+    plans = planner.run()
+    assert not planner.crashed
+    assert check(p, export(p, plans[0]), "free", max_sets=lim.max_sets)["ok"]
 
 
 # ---- đúng hạn và rập nhỏ ----

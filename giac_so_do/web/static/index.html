@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Giác Sơ Đồ &amp; Chia Đơn Tự Động — Xưởng May + ERP</title>
   <link rel="stylesheet" href="/static/style.css" />
+  <link rel="stylesheet" href="/static/chung_ket.css" />
 </head>
 <body>
   <header class="topbar">
@@ -25,6 +26,14 @@
         <p class="subtitle">Phối cỡ, lập kế hoạch cắt, giác sơ đồ và kiểm lại từng sơ đồ</p>
       </div>
     </div>
+    <nav class="khu-chon" data-nguon="de" aria-label="Khu làm việc">
+      <button type="button" class="khu-nut" data-khu-chon="so_do" aria-pressed="true" data-chu-thich="Kế hoạch cắt, các phương án và hình từng sơ đồ.">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zM7 15V9l4-1 1 7zM15 8h3v4l-3 1z"/></svg><span>Sơ đồ cắt</span></button>
+      <button type="button" class="khu-nut" data-khu-chon="bao_gia" aria-pressed="false" data-chu-thich="Giá vốn mỗi cái, gợi ý thương lượng với khách, và thanh kéo đánh đổi vải với số bàn.">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 8v8M9.5 8h3.2a2.2 2.2 0 0 1 0 4.4H9.5M8 14h6"/></svg><span>Chi phí &amp; báo giá</span></button>
+      <button type="button" class="khu-nut" data-khu-chon="kiem_dinh" aria-pressed="false" data-chu-thich="Thả file đề và file kết quả bất kỳ vào để kiểm từng điều kiện, chỗ sai được chỉ ngay trên hình.">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg><span>Kiểm định file</span></button>
+    </nav>
     <div class="topbar-actions">
       <span id="session-badge" class="pill pill-muted">Chưa có kết quả</span>
       <button type="button" id="btn-open-intro" class="btn btn-sm btn-topbar" data-chu-thich="Xem giới thiệu hệ thống, phím tắt chỉnh tay CAD và thông tin minh bạch Trợ lý Chatbot AI.">
@@ -72,7 +81,7 @@
             </div>
           </section>
 
-          <section class="card" data-chu-thich="Chọn việc cho phần mềm làm: lập kế hoạch cắt cho cả đơn hàng, hoặc chỉ giác một sơ đồ khi bạn đã biết số bộ từng cỡ.">
+          <section class="card" data-chu-thich="Chọn việc cho phần mềm làm: lập kế hoạch cắt cho cả đơn hàng, hoặc chỉ giác một sơ đồ khi bạn đã biết số bộ từng cỡ; và chọn chiều đặt chi tiết.">
             <h2 class="card-title">Việc cần làm</h2>
             <div class="tabs" role="group" aria-label="Việc cần làm">
               <button type="button" class="tab viec-btn active" data-viec-chon="ca_don" aria-pressed="true" data-chu-thich="Phần mềm tự phối cỡ, tính số sơ đồ, số lớp, số bàn rồi giác, sao cho cắt đúng số lượng đặt và tốn ít vải nhất.">Kế hoạch cả đơn</button>
@@ -84,6 +93,20 @@
                 <span id="de-ty-le-tong" class="hint grow" role="status"></span>
                 <button type="button" id="btn-goi-y-ty-le" class="btn btn-xs btn-secondary" data-chu-thich="Điền số bộ theo đúng tỷ lệ các cỡ trong đơn hàng, tổng bằng số bộ tối đa của kế hoạch cả đơn.">Phần mềm gợi ý</button>
               </div>
+            </div>
+            <div class="field hang huong" data-chu-thich="Hướng đặt các chi tiết: cả đơn cùng một chiều, từng bộ được xoay 180° nguyên bộ, hoặc từng chi tiết được xoay 180° riêng. Vải có tuyết hoặc hoa văn một chiều phải giác cùng chiều; cho xoay thì thường khít hơn.">
+              <label for="de-huong">Chiều hướng</label>
+              <select id="de-huong">
+                <option value="mot_chieu">Tất cả 1 chiều</option>
+                <option value="moi_bo" selected>Mỗi bộ 1 chiều</option>
+                <option value="tu_do">Tự do (xoay 180°)</option>
+              </select>
+              <div id="de-huong-mo-ta" class="hint"></div>
+            </div>
+            <div id="de-goc" class="field hidden" data-chu-thich="Bắt một chi tiết luôn nằm ở 0° hoặc 180°. Để Tự động thì phần mềm chọn chiều nào khít hơn.">
+              <span class="sub-section-title">Góc từng chi tiết</span>
+              <div id="de-goc-bang" class="de-goc-bang"></div>
+              <div class="hint">Khi đặt góc riêng từng chi tiết, hệ thống chuyển sang chế độ giữ góc theo từng mảnh (sơ đồ có thể dài hơn nhẹ).</div>
             </div>
           </section>
 
@@ -97,7 +120,7 @@
             </div>
             <div class="field hang" data-viec="ca_don" data-chu-thich="Tổng số bộ của mọi cỡ nhiều nhất trên một sơ đồ. Nhiều bộ thường xếp khít hơn nhưng sơ đồ dài hơn.">
               <label for="de-bo">Số bộ tối đa trên một sơ đồ</label>
-              <input type="number" id="de-bo" class="de-gioi-han" min="1" max="50" step="1" placeholder="Tự đề xuất" />
+              <input type="number" id="de-bo" class="de-gioi-han" min="1" step="1" placeholder="Tự đề xuất" />
               <div id="de-bo-dx" class="hint"></div>
             </div>
             <div class="field hang" data-chu-thich="Chiều dài lớn nhất mà một sơ đồ được phép chiếm, thường là chiều dài bàn cắt của xưởng.">
@@ -112,31 +135,17 @@
             </div>
           </section>
 
-          <section class="card" data-chu-thich="Cách phần mềm xếp chi tiết: hướng đặt và thời gian tính.">
-            <h2 class="card-title">Cách giác</h2>
-            <div class="field" data-chu-thich="Hướng đặt các chi tiết: cả đơn cùng một chiều, từng bộ được xoay 180° nguyên bộ, hoặc từng chi tiết được xoay 180° riêng. Vải có tuyết hoặc hoa văn một chiều phải giác cùng chiều; cho xoay thì thường khít hơn.">
-              <label for="de-huong">Chiều hướng</label>
-              <select id="de-huong">
-                <option value="mot_chieu">Tất cả 1 chiều</option>
-                <option value="moi_bo" selected>Mỗi bộ 1 chiều</option>
-                <option value="tu_do">Tự do (xoay 180°)</option>
-              </select>
-              <div id="de-huong-mo-ta" class="hint"></div>
-            </div>
-            <div id="de-goc" class="field hidden" data-chu-thich="Bắt một chi tiết luôn nằm ở 0° hoặc 180°. Để Tự động thì phần mềm chọn chiều nào khít hơn.">
-              <span class="sub-section-title">Góc từng chi tiết</span>
-              <div id="de-goc-bang" class="de-goc-bang"></div>
-              <div class="hint">Khi đặt góc riêng từng chi tiết, hệ thống chuyển sang chế độ giữ góc theo từng mảnh (sơ đồ có thể dài hơn nhẹ).</div>
-            </div>
+          <section class="card" data-chu-thich="Thời gian phần mềm được dùng để tính.">
+            <h2 class="card-title">Thời gian tính</h2>
             <div class="field hang" data-chu-thich="Số giây dành để giác mỗi sơ đồ. Càng nhiều thời gian thì sơ đồ thường càng khít.">
               <label for="de-giay">Giây tính mỗi sơ đồ</label>
               <input type="number" id="de-giay" value="6" min="0.5" max="120" step="any" />
               <div class="hint">Lâu hơn thì thường khít hơn</div>
             </div>
-            <div class="field hang" data-viec="ca_don" data-chu-thich="Số cách phối cỡ được giác thử trước khi chọn kế hoạch tốn ít vải nhất. Tổng thời gian tăng theo số này.">
-              <label for="de-lan">Số sơ đồ thử tối đa</label>
-              <input type="number" id="de-lan" value="8" min="1" max="200" step="1" />
-              <div class="hint">Thử nhiều thì chạy lâu hơn</div>
+            <div class="field hang" data-viec="ca_don" data-chu-thich="Cùng với số giây ở trên, số này quyết định tổng thời gian tính: 6 giây × 18 lượt mất khoảng 80 giây, 8 lượt mất khoảng 35 giây. Tính càng lâu thì thử được càng nhiều cách phối cỡ.">
+              <label for="de-lan">Số lượt tính</label>
+              <input type="number" id="de-lan" value="18" min="1" max="200" step="1" />
+              <div class="hint">Nhiều lượt thì chạy lâu hơn</div>
             </div>
           </section>
 
@@ -195,7 +204,7 @@
           </label>
         </section>
 
-        <!-- 2. Đơn hàng theo size động (1-12 size) -->
+        <!-- 2. Đơn hàng theo size động -->
         <section class="card" data-chu-thich="Số áo cần cắt của từng size. Tên size phải trùng với size trong file rập.">
           <div class="card-head">
             <h2 class="card-title">Đơn hàng theo size</h2>
@@ -204,6 +213,7 @@
           <div class="quick-sizes">
             <button type="button" class="btn btn-xs btn-ghost" id="btn-preset-4" data-chu-thich="Điền đơn mẫu 4 size: S, M, L, XL.">Mẫu 4 size</button>
             <button type="button" class="btn btn-xs btn-ghost" id="btn-preset-6" data-chu-thich="Điền đơn mẫu 6 size, từ XS đến 2XL.">Mẫu 6 size</button>
+            <button type="button" class="btn btn-xs btn-ghost" id="btn-preset-so" data-chu-thich="Điền đơn mẫu size đánh số: 26, 28, … 40.">Mẫu size số</button>
             <button type="button" class="btn btn-xs btn-secondary" id="btn-add-size" data-chu-thich="Thêm một dòng size vào đơn hàng.">+ Thêm size</button>
           </div>
           <div id="size-rows" class="size-table"></div>
@@ -445,7 +455,35 @@
     </aside>
 
     <!-- Cột phải: KPI, chọn sơ đồ, SVG tương tác & báo giá ERP -->
-    <section id="khung-ket-qua" class="panel-right" aria-label="Không gian sơ đồ và báo cáo">
+    <section id="khung-ket-qua" class="panel-right" data-khu="so_do" aria-label="Không gian sơ đồ và báo cáo">
+      <!-- Xem máy tối ưu trực tiếp: hiện trong lúc chạy, xong thì nhường chỗ cho kết quả -->
+      <section id="chay-card" class="card" aria-label="Máy đang tối ưu">
+        <div class="chay-tren">
+          <div class="chay-so">
+            <p class="chay-viec"><span class="chay-den" aria-hidden="true"></span><span id="chay-ten">Đang tối ưu</span><span id="chay-giay" class="chay-giay">0 giây</span></p>
+            <p class="chay-lon"><strong id="chay-vai">—</strong><span>m vải</span></p>
+            <p id="chay-phu" class="chay-phu" aria-live="polite">Đang giác sơ đồ đầu tiên.</p>
+            <p id="chay-bot" class="chay-bot"></p>
+            <button type="button" id="btn-chay-dung" class="btn btn-primary" disabled data-chu-thich="Dừng tìm và dùng bản tốt nhất đang có. Bấm được ngay khi đã có bản cắt đủ đơn.">Đủ rồi, lấy bản này</button>
+          </div>
+          <figure class="chay-do">
+            <figcaption>Mét vải của bản tốt nhất theo thời gian <small>mỗi vạch nhỏ ở đáy là một lần giác</small></figcaption>
+            <div id="chay-bieu-do" class="bieu-do"></div>
+          </figure>
+        </div>
+        <ol id="chay-pha" class="chay-pha" aria-label="Các bước tính">
+          <li data-pha="mo"><strong>Khởi động</strong><span>Giác nhanh các sơ đồ ít bộ làm mốc</span></li>
+          <li data-pha="tim"><strong>Tìm cách phối cỡ</strong><span>Đoán chiều dài, chọn tỷ lệ hứa hẹn rồi giác thử</span></li>
+          <li data-pha="ky"><strong>Giác kỹ</strong><span>Dồn giờ cho sơ đồ ngốn nhiều vải nhất</span></li>
+          <li data-pha="phu"><strong>So bản khác</strong><span>Giác thêm cho bản ít bàn và bản rẻ nhất</span></li>
+        </ol>
+        <div class="chay-khung-hinh">
+          <p id="chay-hinh-chu" class="chay-hinh-chu">Sơ đồ sẽ hiện ở đây sau vài giây.</p>
+          <svg id="chay-hinh" class="chay-hinh" aria-hidden="true"></svg>
+        </div>
+        <p id="chay-vua-lam" class="chay-vua-lam">Đang chuẩn bị.</p>
+      </section>
+
       <div class="ket-qua-chinh">
       <!-- Đề dùng lại dòng trạng thái của các thẻ KPI trên đầu bảng chỉ tiêu. -->
       <div class="kpi-grid">
@@ -495,7 +533,11 @@
 
       <!-- Các phương án của file đề, ghép từ những sơ đồ đã giác -->
       <section id="phuong-an-card" class="card hidden">
-        <h2 class="card-title" data-chu-thich="Các cách cắt khác nhau cho cùng đơn này, cách nào cũng cắt đúng số lượng từng cỡ và đã qua bộ kiểm. Mỗi phương án giữ riêng phần chỉnh tay của nó.">Các phương án <span id="phuong-an-ghi-chu" class="hint"></span></h2>
+        <div class="pa-hang-dau">
+          <h2 class="card-title" data-chu-thich="Các cách cắt khác nhau cho cùng đơn này, cách nào cũng cắt đúng số lượng từng cỡ và đã qua bộ kiểm. Mỗi phương án giữ riêng phần chỉnh tay của nó.">Các phương án <span id="phuong-an-ghi-chu" class="hint"></span></h2>
+          <button type="button" id="btn-xem-qua-trinh" class="nut-chu hidden" data-chu-thich="Xem lại biểu đồ mét vải giảm dần trong lúc máy tìm.">Xem lại quá trình tìm</button>
+          <button type="button" id="btn-doi-gia" class="nut-chu" data-chu-thich="Bản rẻ nhất phụ thuộc giá vải và chi phí mỗi bàn. Bấm để đổi giá và kéo thử số bàn, số lớp."><span id="phuong-an-gia"></span></button>
+        </div>
         <div id="phuong-an-ds" class="phuong-an-ds" role="group" aria-label="Chọn phương án cắt"></div>
       </section>
 
@@ -512,6 +554,11 @@
           </div>
         </div>
 
+        <div id="don-chinh" class="alert alert-warn don-chinh hidden" role="status">
+          <span id="don-chinh-chu"></span>
+          <button type="button" id="btn-ve-don-goc" class="btn btn-xs btn-secondary" data-chu-thich="Quay lại phương án cắt đúng số lượng của đề.">Về đơn gốc</button>
+        </div>
+
         <!-- Số liệu và nút tải của sơ đồ đang xem -->
         <div class="hang-so-do">
           <div id="marker-meta" class="marker-meta hidden">
@@ -520,6 +567,7 @@
               <span>Hiệu suất: <strong id="meta-hs">—</strong></span>
               <span>Khổ vải: <strong id="meta-kho">—</strong></span>
               <span data-chu-thich="Khoảng cách gần nhất giữa hai chi tiết trên sơ đồ này.">Khe nhỏ nhất: <strong id="meta-gap">—</strong></span>
+              <span id="goi-y-bam" class="goi-y-bam hidden">Bấm một mảnh trên hình để kéo, xoay, khóa</span>
             </div>
             <span id="meta-yband" class="badge badge-muted an-khi-de hidden" data-chu-thich="Các chi tiết cùng cỡ nằm trải rộng theo khổ vải thì dễ chênh màu giữa biên và giữa vải.">Lệch Y: —</span>
             <span class="trang-thai-so-do">
@@ -540,10 +588,6 @@
         <!-- Thanh công cụ: sửa tay và xem -->
         <div class="toolbar">
           <div class="toolbar-group sua-so-do" role="group" aria-label="Sửa tay sơ đồ">
-            <button type="button" id="btn-undo" class="btn btn-xs btn-secondary" disabled data-chu-thich="Quay về bản hợp lệ trước đó (Ctrl+Z hoặc ⌘Z). Dời mảnh tới chỗ không hợp lệ thì sơ đồ tự quay về.">Hoàn tác</button>
-            <span id="lich-su-nhan" class="zoom-label" data-chu-thich="Bản đang xem trên tổng số bản hợp lệ đã lưu của sơ đồ này.">Bản —</span>
-            <button type="button" id="btn-redo" class="btn btn-xs btn-secondary" disabled data-chu-thich="Lấy lại bản vừa hoàn tác (Ctrl+Shift+Z hoặc ⌘⇧Z).">Làm lại</button>
-            <span class="sep" aria-hidden="true"></span>
             <button type="button" id="btn-reset-marker" class="btn btn-xs btn-ghost" disabled data-chu-thich="Bỏ mọi chỉnh tay, trả sơ đồ về đúng kết quả phần mềm đã giác. Vẫn hoàn tác được.">Đặt lại gốc</button>
             <span class="sep" aria-hidden="true"></span>
             <div id="rot-control" class="rot-control" role="group" aria-label="Xoay chi tiết đang chọn">
@@ -567,9 +611,6 @@
             <button type="button" id="btn-optimize-marker" class="btn btn-xs btn-secondary" disabled data-chu-thich="Dồn sát các chi tiết để rút ngắn sơ đồ đang xem.">Nén chặt (SS-Opt)</button>
           </div>
           <div class="toolbar-group" role="group" aria-label="Xem sơ đồ">
-            <button type="button" id="btn-zoom-out" class="btn btn-xs btn-ghost" aria-label="Thu nhỏ" data-chu-thich="Thu nhỏ sơ đồ (phím − hoặc lăn chuột xuống).">−</button>
-            <span id="zoom-label" class="zoom-label">100%</span>
-            <button type="button" id="btn-zoom-in" class="btn btn-xs btn-ghost" aria-label="Phóng to" data-chu-thich="Phóng to sơ đồ (phím + hoặc lăn chuột lên).">+</button>
             <button type="button" id="btn-canvas-theme" class="btn btn-xs btn-ghost" aria-pressed="true" data-chu-thich="Chuyển nền bàn cắt giữa Slate tối (nổi bật vải trắng khi trình chiếu) và nền sáng.">Bàn sáng</button>
             <span class="sep" aria-hidden="true"></span>
             <label class="checkbox-label" data-chu-thich="Hiện các vị trí nên nối vải khi trải, để tốn ít vải chồng mí nhất.">
@@ -594,19 +635,33 @@
 
         <!-- Vùng SVG tương tác -->
         <div class="bao-noi">
-          <div class="bao-noi-cot">
-            <div id="bao-sua-tay" class="hidden" role="status"></div>
-            <div id="cnc-status" class="alert alert-info hidden" role="status"></div>
-          </div>
-          <div class="nut-goc-hinh" role="group" aria-label="Khung nhìn">
-            <button type="button" id="btn-zoom-fit" class="nut-goc" data-chu-thich="Đưa sơ đồ về vừa khung 100% (phím 0 hoặc nhấp đúp vùng trống).">
-              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V5a1 1 0 0 1 1-1h4M20 9V5a1 1 0 0 0-1-1h-4M4 15v4a1 1 0 0 0 1 1h4M20 15v4a1 1 0 0 1-1 1h-4"/><rect x="8" y="9" width="8" height="6" rx="1"/></svg>
-              <span>Vừa khung</span>
-            </button>
-            <button type="button" id="btn-fullscreen" class="nut-goc" aria-pressed="false" data-chu-thich="Mở khu sơ đồ ra toàn màn hình để xem rõ và trình chiếu (phím F, Esc để thoát).">
-              <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg>
-              <span>Toàn màn hình</span>
-            </button>
+          <div class="bao-noi-hang">
+            <div class="nut-goc-hinh nut-goc-trai">
+              <div class="nut-goc-nhom" role="group" aria-label="Lịch sử sửa tay">
+                <button type="button" id="btn-undo" class="nut-goc" disabled data-chu-thich="Quay về bản hợp lệ trước đó (Ctrl+Z hoặc ⌘Z). Dời mảnh tới chỗ không hợp lệ thì sơ đồ tự quay về."><svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg><span>Hoàn tác</span></button>
+                <span id="lich-su-nhan" class="nut-goc-chu" data-chu-thich="Bản đang xem trên tổng số bản hợp lệ đã lưu của sơ đồ này.">Bản —</span>
+                <button type="button" id="btn-redo" class="nut-goc" disabled data-chu-thich="Lấy lại bản vừa hoàn tác (Ctrl+Shift+Z hoặc ⌘⇧Z)."><span>Làm lại</span><svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
+              </div>
+              <div class="nut-goc-nhom" role="group" aria-label="Thu phóng">
+                <button type="button" id="btn-zoom-out" class="nut-goc" aria-label="Thu nhỏ" data-chu-thich="Thu nhỏ sơ đồ (phím − hoặc lăn chuột xuống).">−</button>
+                <span id="zoom-label" class="nut-goc-chu">100%</span>
+                <button type="button" id="btn-zoom-in" class="nut-goc" aria-label="Phóng to" data-chu-thich="Phóng to sơ đồ (phím + hoặc lăn chuột lên).">+</button>
+              </div>
+            </div>
+            <div class="bao-noi-cot">
+              <div id="bao-sua-tay" class="hidden" role="status"></div>
+              <div id="cnc-status" class="alert alert-info hidden" role="status"></div>
+            </div>
+            <div class="nut-goc-hinh nut-goc-phai" role="group" aria-label="Khung nhìn">
+              <button type="button" id="btn-zoom-fit" class="nut-goc" data-chu-thich="Đưa sơ đồ về vừa khung 100% (phím 0 hoặc nhấp đúp vùng trống).">
+                <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V5a1 1 0 0 1 1-1h4M20 9V5a1 1 0 0 0-1-1h-4M4 15v4a1 1 0 0 0 1 1h4M20 15v4a1 1 0 0 1-1 1h-4"/><rect x="8" y="9" width="8" height="6" rx="1"/></svg>
+                <span>Vừa khung</span>
+              </button>
+              <button type="button" id="btn-fullscreen" class="nut-goc" aria-pressed="false" data-chu-thich="Mở khu sơ đồ ra toàn màn hình để xem rõ và trình chiếu (phím F, Esc để thoát).">
+                <svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg>
+                <span>Toàn màn hình</span>
+              </button>
+            </div>
           </div>
         </div>
         <div id="svg-viewport" class="svg-viewport">
@@ -847,6 +902,149 @@
           <div id="shadow-conclusion" class="alert alert-ok"></div>
         </div>
       </section>
+
+      <!-- Chi phí & báo giá -->
+      <section id="khu-bao-gia" class="khu" aria-label="Chi phí và báo giá">
+        <div id="bg-trong" class="card khu-trong">
+          <h2 id="bg-trong-dau">Chạy xong mới có giá</h2>
+          <p id="bg-trong-chu"></p>
+          <button type="button" id="btn-bg-chay" class="btn btn-primary" data-chu-thich="Chạy chia đơn và giác cả đơn với đề đang mở ở cột trái, xong thì quay lại đây.">Chạy kế hoạch cả đơn</button>
+        </div>
+        <div id="bg-noi-dung" class="bg-luoi hidden">
+          <section class="card bg-gia" aria-labelledby="bg-gia-dau">
+            <h2 id="bg-gia-dau" class="card-title">Giá vốn cắt một cái</h2>
+            <p class="bg-lon"><strong id="bg-gia-cai">—</strong><span>đ/cái</span></p>
+            <div id="bg-co-cau" class="bg-co-cau" aria-hidden="true"></div>
+            <dl id="bg-phan" class="bg-phan"></dl>
+            <p id="bg-gia-phu" class="bg-phu"></p>
+            <div class="keo" data-chu-thich="Giá mua một mét vải. Kéo là mọi giá trên trang đổi theo ngay.">
+              <label for="bg-vai">Giá vải</label>
+              <span class="keo-o"><input type="text" inputmode="numeric" id="bg-vai" value="60.000" /><span>đ/m</span></span>
+              <input type="range" id="bg-vai-keo" min="10000" max="300000" step="1000" value="60000" aria-label="Kéo giá vải" data-chu-thich="Kéo để thử giá vải khác, mọi giá trên trang đổi theo ngay." />
+            </div>
+            <div class="keo" data-chu-thich="Chi phí cho mỗi lần trải vải và cắt một bàn: công trải, giấy, điện, máy.">
+              <label for="bg-ban">Chi phí mỗi bàn</label>
+              <span class="keo-o"><input type="text" inputmode="numeric" id="bg-ban" value="500.000" /><span>đ/bàn</span></span>
+              <input type="range" id="bg-ban-keo" min="0" max="3000000" step="10000" value="500000" aria-label="Kéo chi phí mỗi bàn" data-chu-thich="Kéo để thử chi phí bàn khác. Bàn càng đắt thì bản ít bàn càng dễ là bản rẻ nhất." />
+            </div>
+            <div class="keo" data-chu-thich="Mọi chi phí khác tính trên mỗi cái: công may, phụ liệu, bao bì. Để 0 thì chỉ tính tiền vải và tiền cắt.">
+              <label for="bg-may">Công may, phụ liệu</label>
+              <span class="keo-o"><input type="text" inputmode="numeric" id="bg-may" value="0" /><span>đ/cái</span></span>
+            </div>
+            <div class="keo" data-chu-thich="Phần trăm lãi cộng thêm trên tổng giá vốn.">
+              <label for="bg-lai">Lãi</label>
+              <span class="keo-o"><input type="number" id="bg-lai" min="0" max="500" step="any" value="0" /><span>%</span></span>
+            </div>
+            <button type="button" id="btn-bg-chep" class="btn btn-secondary" data-chu-thich="Chép báo giá dạng chữ để gửi cho khách qua tin nhắn hoặc email.">Chép báo giá</button>
+          </section>
+
+          <section class="card bg-thuong-luong" aria-labelledby="bg-tl-dau">
+            <div class="card-head">
+              <h2 id="bg-tl-dau" class="card-title">Thương lượng với khách</h2>
+              <label class="checkbox-label" data-chu-thich="Mặc định chỉ gợi ý khách lấy thêm. Bật lên thì xét cả cách bớt vài cái khách đang đặt.">
+                <input type="checkbox" id="bg-cho-bot" /><span>Cho bớt vài cái</span>
+              </label>
+            </div>
+            <p id="bg-goi-y-dau" class="bg-dan"></p>
+            <button type="button" id="btn-bg-don-nho" class="btn btn-secondary hidden" data-chu-thich="Sửa số bộ ở cột trái còn khoảng một phần mười rồi chạy lại. Muốn lấy lại số cũ thì bấm Về số trong file.">Thử với đơn nhỏ</button>
+            <ol id="bg-goi-y" class="bg-goi-y"></ol>
+            <p id="bg-dan-nguon" class="hint"></p>
+            <div class="bg-nguoc" data-chu-thich="Nhập mức giá khách đề nghị, phần mềm tìm xem phải chỉnh đơn, mua vải giá bao nhiêu hoặc đặt bao nhiêu cái thì đạt.">
+              <label for="bg-muon">Khách muốn giá</label>
+              <span class="keo-o"><input type="text" inputmode="numeric" id="bg-muon" /><span>đ/cái</span></span>
+            </div>
+            <div id="bg-nguoc-kq" class="bg-nguoc-kq" aria-live="polite"></div>
+            <h3 class="sub-section-title bg-cach">Đặt ít hơn hoặc nhiều hơn thì sao?</h3>
+            <div class="table-scroll">
+              <table class="data-table bg-bang">
+                <thead><tr><th>Số lượng</th><th class="num">Mỗi cái</th><th class="num">So với đơn này</th><th class="num">Số bàn</th></tr></thead>
+                <tbody id="bg-so-luong"></tbody>
+              </table>
+            </div>
+            <p class="hint">Tính trên các sơ đồ đã giác cho đơn này; giác riêng cho từng số lượng có thể rẻ hơn.</p>
+          </section>
+
+          <section class="card bg-danh-doi" aria-labelledby="bg-dd-dau">
+            <h2 id="bg-dd-dau" class="card-title">Đánh đổi vải, số bàn và độ dày</h2>
+            <div class="keo" data-chu-thich="Số lần trải vải nhiều nhất cho cả đơn. Ít bàn thì đỡ công nhưng thường tốn thêm vải.">
+              <label for="dd-ban">Số bàn tối đa</label><output id="dd-ban-so" for="dd-ban">—</output>
+              <input type="range" id="dd-ban" min="1" max="6" step="1" value="1" />
+            </div>
+            <div class="keo" data-chu-thich="Số lớp vải chồng nhiều nhất trong một lần trải. Xấp mỏng cắt chính xác hơn nhưng cần nhiều bàn hơn.">
+              <label for="dd-lop">Số lớp mỗi bàn</label><output id="dd-lop-so" for="dd-lop">—</output>
+              <input type="range" id="dd-lop" min="1" max="100" step="1" value="100" />
+            </div>
+            <div class="keo" data-chu-thich="Chiều dài bàn cắt dùng được. Bàn ngắn thì chỉ dùng được các sơ đồ ngắn.">
+              <label for="dd-dai">Bàn cắt dài tối đa</label><output id="dd-dai-so" for="dd-dai">—</output>
+              <input type="range" id="dd-dai" min="1" max="100" step="1" value="100" />
+            </div>
+            <figure class="dd-do">
+              <figcaption>Mét vải ít nhất với từng số bàn</figcaption>
+              <div id="dd-bieu-do" class="bieu-do"></div>
+            </figure>
+            <div id="dd-kq" class="dd-kq" aria-live="polite"></div>
+            <button type="button" id="btn-dd-mo" class="btn btn-primary" disabled data-chu-thich="Đưa đúng cách cắt này sang khu Sơ đồ cắt để xem hình, chỉnh tay và tải file.">Mở phương án này</button>
+          </section>
+        </div>
+      </section>
+
+      <!-- Kiểm định file -->
+      <section id="khu-kiem-dinh" class="khu" aria-label="Kiểm định file kết quả">
+        <div class="card kd-vao">
+          <div class="kd-hang">
+            <div class="kd-file"><span>File đề</span><strong id="kd-de">Chưa có</strong></div>
+            <div class="kd-file"><span>File kết quả</span><strong id="kd-ket-qua">Chưa có</strong></div>
+            <div class="kd-file kd-huong" data-chu-thich="Chiều xoay phải tuân theo khi kiểm. File kết quả không ghi chiều này nên chọn đúng chiều đã dùng khi xếp.">
+              <label for="kd-huong">Chiều xoay</label>
+              <select id="kd-huong"><option value="mot_chieu">Tất cả 1 chiều</option><option value="moi_bo" selected>Mỗi bộ 1 chiều</option><option value="tu_do">Tự do (0° hoặc 180°)</option></select>
+            </div>
+            <label id="kd-tha" class="kd-tha" data-chu-thich="Thả một lúc cả file đề và file kết quả cũng được, phần mềm tự nhận ra file nào là file nào. Kết quả của phần mềm khác cũng kiểm được.">
+              <input type="file" id="kd-file" accept=".json,application/json" multiple />
+              <span><strong>Thả file .json vào đây</strong> hoặc bấm để chọn. Nhận cả file đề và file kết quả của mọi phần mềm.</span>
+            </label>
+            <button type="button" id="btn-kd-dang-xem" class="btn btn-secondary" data-chu-thich="Lấy đúng file kết quả nộp của phương án đang xem ở khu Sơ đồ cắt để kiểm.">Kiểm bản đang xem</button>
+          </div>
+          <div id="kd-loi" class="alert alert-danger hidden" role="alert"></div>
+        </div>
+        <div id="kd-trong" class="card khu-trong">
+          <h2>Kiểm file kết quả của bất kỳ phần mềm nào</h2>
+          <p id="kd-trong-chu"></p>
+          <button type="button" id="btn-kd-chay" class="btn btn-primary" data-chu-thich="Chạy chia đơn và giác cả đơn với đề đang mở ở cột trái, xong thì kiểm luôn file kết quả đó.">Chạy đề đang mở rồi kiểm</button>
+        </div>
+        <div id="kd-noi-dung" class="kd-noi-dung hidden">
+          <section class="card kd-ket-luan">
+            <div id="kd-dau" class="kd-dau" role="status"></div>
+            <ul id="kd-dieu-kien" class="kd-dieu-kien" aria-label="Tám điều kiện của đề"></ul>
+          </section>
+          <section class="card kd-hinh-card">
+            <div class="kd-hinh-dau">
+              <div id="kd-tab" class="marker-tabs" role="group" aria-label="Chọn sơ đồ để xem"></div>
+              <div class="kd-pha" role="group" aria-label="Thử phá file">
+                <span class="nhan-nhom">Thử phá:</span>
+                <button type="button" class="btn btn-xs btn-secondary" data-pha="dich" data-chu-thich="Dời một mảnh vào mảnh sát nó 0,05 mm. Mắt không thấy nhưng vẫn quá sai số 0,01 mm của đề.">Dời 0,05 mm</button>
+                <button type="button" class="btn btn-xs btn-secondary" data-pha="xoay" data-chu-thich="Xoay một mảnh 3°, trong khi đề chỉ cho 0° hoặc 180°.">Xoay 3°</button>
+                <button type="button" class="btn btn-xs btn-secondary" data-pha="lat" data-chu-thich="Lật gương một mảnh. Hình vẫn nằm trong vải nhưng may ra sai bên.">Lật gương</button>
+                <button type="button" class="btn btn-xs btn-secondary" data-pha="bo" data-chu-thich="Bỏ mất một mảnh khỏi file.">Bỏ 1 mảnh</button>
+                <button type="button" class="btn btn-xs btn-secondary" data-pha="lop" data-chu-thich="Bớt một lớp vải của sơ đồ này, cắt ra sẽ thiếu hàng.">Bớt 1 lớp</button>
+                <button type="button" id="btn-kd-khoi-phuc" class="btn btn-xs btn-secondary" disabled data-chu-thich="Bỏ mọi thay đổi vừa thử, quay về đúng file đã nạp.">Khôi phục</button>
+              </div>
+            </div>
+            <div class="kd-khung">
+              <svg id="kd-hinh" class="kd-hinh" role="img" aria-label="Sơ đồ đang kiểm; mảnh có lỗi tô đỏ" xmlns="http://www.w3.org/2000/svg"></svg>
+              <figure id="kd-lup" class="kd-lup hidden"><svg id="kd-lup-hinh" aria-hidden="true"></svg><figcaption id="kd-lup-chu"></figcaption></figure>
+            </div>
+            <p id="kd-hinh-chu" class="hint">Kéo thử một mảnh sang chỗ khác: thả ra là file được kiểm lại ngay.</p>
+          </section>
+          <section class="card kd-loi-card">
+            <h2 class="card-title">Lỗi tìm thấy <span id="kd-so-loi" class="hint"></span></h2>
+            <ol id="kd-ds-loi" class="kd-ds-loi"></ol>
+          </section>
+          <section class="card kd-chi-tieu-card">
+            <h2 class="card-title">Chỉ tiêu tính thẳng từ file</h2>
+            <dl id="kd-chi-tieu" class="kd-chi-tieu"></dl>
+          </section>
+        </div>
+      </section>
     </section>
   </main>
 
@@ -858,7 +1056,7 @@
         <h3 id="erp-modal-title">Nhập đơn hàng JSON từ ERP</h3>
         <button type="button" id="btn-close-erp" class="btn btn-xs btn-ghost" data-chu-thich="Đóng khung này, không đổi gì trong form.">Đóng</button>
       </div>
-      <p class="hint">Dán payload ERP JSON (hỗ trợ 1–12 size, đầy đủ quy tắc vải và tối ưu lập kế hoạch) để nạp vào form hoặc chạy ngay.</p>
+      <p class="hint">Dán payload ERP JSON (hỗ trợ 1–24 size, chữ hoặc số, đầy đủ quy tắc vải và tối ưu lập kế hoạch) để nạp vào form hoặc chạy ngay.</p>
       <textarea id="erp-input-text" data-chu-thich="Dán đơn hàng JSON vào đây. Chưa có thì bấm Dùng mẫu ERP để xem cấu trúc." rows="12" spellcheck="false"></textarea>
       <div id="erp-modal-error" class="alert alert-danger hidden" role="alert"></div>
       <div class="modal-actions">
@@ -889,6 +1087,19 @@
         <div id="hinh-mau" class="legend"></div>
       </div>
       <div id="hinh-luoi" class="hinh-luoi" tabindex="0" aria-label="Hình các chi tiết"></div>
+    </div>
+  </div>
+
+  <!-- Xem lại quá trình tối ưu của lần chạy gần nhất -->
+  <div id="qua-trinh-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="qua-trinh-dau">
+    <div class="modal-backdrop"></div>
+    <div class="modal-dialog modal-rong">
+      <div class="modal-head">
+        <h3 id="qua-trinh-dau">Quá trình tối ưu</h3>
+        <button type="button" id="btn-dong-qua-trinh" class="btn btn-xs btn-ghost" data-chu-thich="Đóng khung này. Phím Esc cũng đóng được.">Đóng</button>
+      </div>
+      <p id="qua-trinh-chu" class="hint"></p>
+      <div id="qua-trinh-bieu-do" class="bieu-do bieu-do-cao"></div>
     </div>
   </div>
 
@@ -924,7 +1135,7 @@
           </div>
         </section>
 
-        <section class="intro-trang" aria-label="Trang 2: Nhiều phương án để chọn">
+        <section class="intro-trang" aria-label="Trang 2: Mỗi phương án một thế mạnh">
           <svg class="intro-hinh" viewBox="0 0 320 240" aria-hidden="true">
             <path class="net" d="M44 36v158h244"/>
             <path class="bac" d="M62 62h44v48h52v36h58v18h66"/>
@@ -933,9 +1144,10 @@
             <text class="mo" x="288" y="214" text-anchor="end">số bàn cắt</text><text class="mo" x="36" y="28">mét vải</text>
           </svg>
           <div class="intro-chu">
-            <h3>Nhiều phương án để chọn</h3>
-            <p>Mỗi lần chạy cho ít nhất ba cách cắt, cách nào cũng cắt đúng số lượng từng cỡ. Phương án có hiệu suất vải cao nhất được chọn sẵn.</p>
+            <h3>Mỗi phương án một thế mạnh</h3>
+            <p>Mỗi lần chạy cho ít nhất ba cách cắt, bản nào cũng đúng số lượng từng cỡ: hiệu suất cao nhất, ít bàn nhất, rẻ nhất, hoặc cân bằng, bàn ngắn, xấp mỏng. Bản hiệu suất cao nhất được chọn sẵn.</p>
             <ul>
+              <li>Xem máy bớt vải từng bước, thấy đủ tốt thì bấm <strong>Đủ rồi</strong> để lấy ngay.</li>
               <li>Tám chỉ tiêu của đề luôn nằm trên cùng và tính lại khi bạn chỉnh sơ đồ.</li>
               <li>Mỗi phương án giữ riêng phần chỉnh tay của nó.</li>
               <li>Tự nhập số lớp, số bộ hoặc chiều dài bàn thì kết quả không bao giờ vượt quá.</li>
@@ -966,30 +1178,53 @@
           </div>
         </section>
 
-        <section class="intro-trang" aria-label="Trang 4: Luôn được kiểm lại">
+        <section class="intro-trang" aria-label="Trang 4: Báo giá biết thương lượng">
           <svg class="intro-hinh" viewBox="0 0 320 240" aria-hidden="true">
-            <path class="c1" d="M40 190V70l64-14 12 134z"/>
-            <path class="c3" d="M196 190l-10-92 82-20v112z"/>
-            <path class="c2" d="M104 190l-6-88 62-16 40 104z"/>
-            <path class="loi" d="M98 102l10-3 8 91h-12zM190 164l3-28 8 54h-1z"/>
-            <circle class="dau" cx="262" cy="56" r="22"/><path class="dau-net" d="M252 56l7 8 14-16"/>
+            <path class="cot" d="M52 196V74a5 5 0 0 1 5-5h46a5 5 0 0 1 5 5v122zM132 196V90a5 5 0 0 1 5-5h46a5 5 0 0 1 5 5v106z"/>
+            <path class="c3" d="M212 196v-82a5 5 0 0 1 5-5h46a5 5 0 0 1 5 5v82z"/>
+            <path class="net" d="M34 196h252"/>
+            <path class="cung" d="M80 54c50-10 118 2 156 38m-2-13 3 14-14-1"/>
+            <text x="80" y="217" text-anchor="middle">đơn gốc</text><text x="160" y="217" text-anchor="middle">+2 cái</text><text x="240" y="217" text-anchor="middle">+6 cái</text>
+            <text class="mo" x="34" y="34">giá mỗi cái</text>
           </svg>
           <div class="intro-chu">
-            <h3>Luôn được kiểm lại</h3>
-            <p>Sau mỗi lần tính và mỗi lần sửa, bộ kiểm riêng soát lại toàn bộ: mảnh chồng nhau, ra ngoài khổ vải, sai góc, thiếu bộ, sai số lượng.</p>
+            <h3>Báo giá biết thương lượng</h3>
+            <p>Khu <strong>Chi phí &amp; báo giá</strong> tính giá vốn từ các sơ đồ đã giác thật. Kéo giá vải hoặc chi phí mỗi bàn thì giá đổi ngay, không phải chạy lại.</p>
             <ul>
+              <li>Đơn chưa tròn lớp: gợi ý khách thêm mấy cái, cỡ nào thì giá mỗi cái giảm. Đơn đã khít thì nói thẳng.</li>
+              <li>Nhập giá khách muốn để biết cần chỉnh gì mới đạt.</li>
+              <li>Kéo thanh số bàn để thấy bớt một bàn cắt thì tốn thêm bao nhiêu vải.</li>
+            </ul>
+          </div>
+        </section>
+
+        <section class="intro-trang" aria-label="Trang 5: Kiểm được file của mọi phần mềm">
+          <svg class="intro-hinh" viewBox="0 0 320 240" aria-hidden="true">
+            <defs><clipPath id="intro-lup"><circle cx="230" cy="98" r="56"/></clipPath></defs>
+            <path class="c1" d="M28 204V88l58-12 8 128z"/><path class="c3" d="M92 204l-5-92 58-16 8 108z"/>
+            <circle class="khoanh" cx="90" cy="140" r="9"/><path class="khoanh" d="M99 137l74-20"/>
+            <circle class="vai" cx="230" cy="98" r="56"/>
+            <g clip-path="url(#intro-lup)"><path class="c1" d="M160 30h70l8 140h-78z"/><path class="c3" d="M222 30h80v140h-72z"/><path class="loi" d="M222 30h8l8 140h-8z"/></g>
+            <circle class="khoanh" cx="230" cy="98" r="56"/>
+            <text x="230" y="182" text-anchor="middle">chồng 0,05 mm</text>
+          </svg>
+          <div class="intro-chu">
+            <h3>Kiểm được file của mọi phần mềm</h3>
+            <p>Sau mỗi lần tính và mỗi lần sửa, bộ kiểm riêng soát lại các điều kiện của đề. Thả file kết quả của phần mềm khác vào khu <strong>Kiểm định file</strong> cũng được soát như vậy.</p>
+            <ul>
+              <li>Chỗ sai được khoanh trên hình, kể cả mảnh chồng 0,05 mm mà mắt không thấy.</li>
               <li>Còn một lỗi thì file kết quả nộp không được xuất.</li>
               <li>Tải được JSON theo đề, DXF, SVG, PLT, ISO <code>.cut</code> và báo cáo khổ A4.</li>
             </ul>
           </div>
         </section>
 
-        <section class="intro-trang" aria-label="Trang 5: Trợ lý AI và minh bạch">
+        <section class="intro-trang" aria-label="Trang 6: Trợ lý AI và minh bạch">
           <svg class="intro-hinh" viewBox="0 0 320 240" aria-hidden="true">
             <path class="bong" d="M44 54h176a10 10 0 0 1 10 10v58a10 10 0 0 1-10 10H96l-30 24v-24H44a10 10 0 0 1-10-10V64a10 10 0 0 1 10-10z"/>
             <path class="net" d="M58 82h128M58 104h88"/>
-            <path class="bong-2" d="M150 152h122a10 10 0 0 1 10 10v30a10 10 0 0 1-10 10H150a10 10 0 0 1-10-10v-30a10 10 0 0 1 10-10z"/>
-            <text x="158" y="183">AI · hỗ trợ giải thích</text>
+            <path class="bong-2" d="M146 152h140a10 10 0 0 1 10 10v30a10 10 0 0 1-10 10H146a10 10 0 0 1-10-10v-30a10 10 0 0 1 10-10z"/>
+            <text x="216" y="182" text-anchor="middle">AI · hỗ trợ giải thích</text>
           </svg>
           <div class="intro-chu">
             <h3>Trợ lý AI và minh bạch</h3>
@@ -1016,5 +1251,6 @@
   </div>
 
   <script src="/static/app.js"></script>
+  <script src="/static/chung_ket.js"></script>
 </body>
 </html>

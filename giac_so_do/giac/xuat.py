@@ -24,7 +24,13 @@ from .doc_rap import LAYER_DAU_BAM, LAYER_DAU_DUI, LAYER_DUONG_MAY, LAYER_NOI_BO
 from .giac import SoDo, dinh_dat
 from .hinh_hoc import DaGiac, Diem, _cach_doan, _nam_trong, hop_bao, trong_tam
 
-MAU = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]  # bảng màu phân loại đã kiểm định
+# Màu từng cỡ, cùng thứ tự với PALETTE trong app.js. 8 màu đầu là bảng phân loại đã kiểm định; từ màu 9, mỗi màu được chọn xa mọi
+# màu trước nhất (OKLab, tính cả mắt mù màu đỏ và lục)
+MAU = (
+    "#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647",
+    "#bcd3f2", "#82ec9c", "#bb2d8c", "#968ff7", "#a27b74", "#e0d653", "#d0a4e4", "#9d73b0",
+    "#afc177", "#a3575f", "#9c40bf", "#43afc1", "#83ad6d", "#37d59f", "#eec4cf", "#7b63a3",
+)
 HPGL_DON_VI_MOI_MM = 40.0  # chuẩn HPGL/PLT công nghiệp: 40 đơn vị = 1 mm (0,025 mm/đơn vị)
 BAN_KINH_DAU_DUI_MM = 1.5  # bán kính lỗ dùi mặc định khi xuất DXF (đường kính 3 mm)
 

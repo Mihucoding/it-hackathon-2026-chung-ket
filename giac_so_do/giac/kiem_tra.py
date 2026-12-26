@@ -232,6 +232,8 @@ def kiem_tra(rap: Mapping[str, Sequence[ChiTiet]], ke_hoach: KeHoach, da_giac: M
             continue
         if lop % cfg.buoc_lop or lop > ban * cfg.lop_toi_da:
             loi.append(f"{r}: {lop} lớp trên {ban} bàn (bước {cfg.buoc_lop}, tối đa {cfg.lop_toi_da} lớp/bàn)")
+        if sum(r) > cfg.ao_toi_da:
+            loi.append(f"{r}: {sum(r)} bộ trên một sơ đồ, tối đa {cfg.ao_toi_da}")
         if sd.dai > cfg.dai_toi_da + 1e-6:
             loi.append(f"{r}: dài {sd.dai:.1f} mm, tối đa {cfg.dai_toi_da}")
         loi += kiem_so_do(rap, sd, cfg)

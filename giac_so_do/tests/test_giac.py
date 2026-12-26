@@ -162,6 +162,7 @@ class TestKiemTra(unittest.TestCase):
         self.assertEqual(kiem_tra(self.RAP, {(1,): (10, 1)}, {(1,): sd}, self.CFG), [])
         cfg11 = dataclasses.replace(self.CFG, don_hang={"S": 11})
         self.assertNotEqual(kiem_tra(self.RAP, {(1,): (10, 1)}, {(1,): sd}, cfg11), [])
+        self.assertIn("tối đa 0", kiem_tra(self.RAP, {(1,): (10, 1)}, {(1,): sd}, dataclasses.replace(self.CFG, ao_toi_da=0))[0])
 
 
 class TestVongLap(unittest.TestCase):

@@ -6,6 +6,7 @@ Chạy được từ mọi thư mục, không cần `nest`, `matplotlib` hay m�
 from __future__ import annotations
 
 import base64
+import os
 import re
 import shutil
 import subprocess
@@ -135,6 +136,24 @@ class TestGoiDemo(unittest.TestCase):
         chu = self._doc("scripts/chay_demo.sh")
         for doan in ("set -e", "solver_cpp/build.sh", "uv sync", "PORT:-8765", "exec .venv/bin/python -m web --host 127.0.0.1"):
             self.assertIn(doan, chu)
+
+    def test_chay_demo_dung_lai_loi_khi_ma_moi_hon(self) -> None:
+        """Kéo mã mới về mà lõi còn cũ thì phải biên dịch lại, nếu không web âm thầm chạy bản cũ."""
+        with tempfile.TemporaryDirectory() as tam:
+            g = Path(tam) / "giac_so_do"
+            for f, chu in {"scripts/chay_demo.sh": self._doc("scripts/chay_demo.sh"), ".venv/bin/python": "#!/bin/sh\necho web\n",
+                           "../solver_cpp/build.sh": "echo dung >> solver_cpp_dung.txt; touch ../solver_cpp/bin/nest ../solver_cpp/bin/nest_giac\n",
+                           "../solver_cpp/bin/nest": "", "../solver_cpp/bin/nest_giac": "", "../solver_cpp/src/a.cpp": ""}.items():
+                (g / f).parent.mkdir(parents=True, exist_ok=True)
+                (g / f).write_text(chu, encoding="utf-8")
+                (g / f).chmod(0o755)
+            chay = lambda: subprocess.run(["sh", str(g / "scripts/chay_demo.sh")], capture_output=True, text=True, timeout=10, check=True).stdout  # noqa: E731
+            for f, gio in (("../solver_cpp/build.sh", 100), ("../solver_cpp/src/a.cpp", 100), ("../solver_cpp/bin/nest", 200)):
+                os.utime(g / f, (gio, gio))
+            self.assertNotIn("biên dịch", chay())
+            os.utime(g / "../solver_cpp/src/a.cpp", (300, 300))
+            self.assertIn("biên dịch", chay())
+            self.assertNotIn("biên dịch", chay())
 
     def test_chay_demo_bao_loi_khi_thieu_venv(self) -> None:
         with tempfile.TemporaryDirectory() as tam:

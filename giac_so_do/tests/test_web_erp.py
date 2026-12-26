@@ -88,9 +88,9 @@ class TestErpModule(unittest.TestCase):
         self.assertTrue(cfg.dung_uoc_tinh_thong_minh)
 
     def test_doc_don_erp_bao_loi_cau_hinh_sai(self) -> None:
-        # Quá 12 size
+        # Quá 24 size
         with self.assertRaises(ValueError):
-            doc_don_erp({"don_hang": {f"S{i}": 10 for i in range(13)}})
+            doc_don_erp({"don_hang": {f"S{i}": 10 for i in range(25)}})
         # Đơn hàng rỗng
         with self.assertRaises(ValueError):
             doc_don_erp({"don_hang": {}})

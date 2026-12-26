@@ -9,6 +9,7 @@ Khác đường nhập DXF ở chỗ luật do đề ấn định, không phải
 from __future__ import annotations
 
 import math
+import re
 from collections import Counter
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -17,7 +18,8 @@ from typing import Any, Iterable, Mapping, Sequence
 from .doc_rap import ChiTiet
 from .hinh_hoc import dien_tich, tu_cat
 
-THU_TU_CO = ("S", "M", "L", "XL")
+# Cỡ chữ: S, M, L; có chữ X viết liền hay viết bằng số (XXL, 2XL, 2X); hoặc lặp chữ kiểu Nhật (LL, 3L)
+_CO_CHU = re.compile(r"(\d*)(X+)([SL]?)|(\d?)(S+|M|L+)")
 KHE_CHAM = 0.001  # mm
 
 # Tên chế độ của đề -> `che_do_canh_soi`. "tu_do" của CauHinh là xoay 0-360 độ, đề cấm, nên "Tự do" của đề là "hai_chieu"
@@ -28,6 +30,7 @@ DAI_BAN_DE_XUAT = 10_000.0  # mm
 HIEU_SUAT_UOC = 0.86
 HIEU_SUAT_THAP = 0.75  # dùng khi suy chiều dài bàn từ số bộ: thà dư bàn còn hơn không xếp vừa
 LOP_TRAN = 100  # số lớp đề xuất nhiều nhất, bằng mặc định sẵn có của CauHinh; người dùng vẫn nhập cao hơn được
+SO_LON_NHAT = 1e12  # không khổ vải, số lượng hay tọa độ thật nào tới mức này
 SO_CHI_TIET_TOI_DA = 5000  # số mục trong pieces; nhiều hơn thì máy chủ và trình duyệt đều đứng
 BO_TRAN = 50  # giới hạn `ao_toi_da` của bộ lập kế hoạch
 
@@ -44,6 +47,8 @@ class DeThi:
     don_hang: dict[str, int]
     rap: dict[str, list[ChiTiet]] = field(repr=False)
     thieu: dict[str, list[str]]  # {cỡ: chi tiết mà cỡ khác có nhưng cỡ này không có}
+    thu_tu_co: tuple[str, ...] = ()  # mọi cỡ trong `order`, kể cả cỡ đặt 0
+    ten_goc: dict[str, list[Any]] = field(default_factory=dict, repr=False)  # {"chi tiết|cỡ": [size, id] như file ghi}, nếu khác tên đã chuẩn hóa
     canh_bao: tuple[str, ...] = ()  # điểm đáng ngờ trong file; vẫn giác được nên không chặn
 
     def dien_tich_bo(self, co: str, khe: float = 0.0) -> float:
@@ -60,13 +65,80 @@ class DeThi:
         return sum(n * self.dien_tich_bo(co, khe) for co, n in self.don_hang.items()) / self.tong_san_pham
 
 
-def _so(x: Any) -> bool:
-    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+def la_so(x: Any) -> bool:
+    """Số thật dùng tính được. So khoảng thay vì `isfinite`, vì số nguyên dài hàng trăm chữ số làm `isfinite` báo lỗi.
+
+    >>> [la_so(x) for x in (5, 2.5, True, float("nan"), float("inf"), 10**400, "5")]
+    [True, True, False, False, False, False, False]
+    """
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and -SO_LON_NHAT < x < SO_LON_NHAT
+
+
+def _hang_co(co: str, dai_chu: bool = False) -> tuple[float, ...] | None:
+    """Chỗ đứng của một cỡ: cỡ số xếp theo số, rồi tới cỡ chữ từ nhỏ tới lớn. Tên lạ thì None.
+
+    `dai_chu`: dải có cỡ S, M hay L trơn, khi đó 3L là cỡ chữ (bằng XXL) chứ không phải cỡ số 3 dáng dài.
+
+    >>> _hang_co("28"), _hang_co("32/30"), _hang_co("12M"), _hang_co("FREE")
+    ((0.0, 28.0), (0.0, 32.0, 30.0), (0.0, 12.0), None)
+    >>> _hang_co("XXS") < _hang_co("S") < _hang_co("M") < _hang_co("L") < _hang_co("2XL"), _hang_co("XXL") == _hang_co("2X")
+    (True, True)
+    >>> _hang_co("3L", True) == _hang_co("XXL"), _hang_co("LL") == _hang_co("XL"), _hang_co("3L")
+    (True, True, (0.0, 3.0))
+    """
+    if (m := _CO_CHU.fullmatch(co.upper())) and (m[2] or not m[4] or (dai_chu and m[5] != "M")):
+        bac = 1 + int(m[1] or 1) * len(m[2]) if m[2] else int(m[4] or 1) * len(m[5])
+        return (1.0, {"S": -1.0, "M": 0.0}.get((m[3] if m[2] else m[5])[:1], 1.0) * bac)
+    if co[:1].isdecimal():
+        return (0.0, *(float(s.replace(",", ".")) for s in re.findall(r"\d+(?:[.,]\d+)?", co)))
+    return None
+
+
+def xep_co(cac_co: Iterable[str]) -> list[str]:
+    """Các cỡ từ nhỏ tới lớn, cỡ số xếp theo giá trị số. Có tên lạ thì giữ thứ tự trong file.
+
+    >>> xep_co(["10", "8", "12", "7.5"]), xep_co(["2XL", "S", "XXS", "XL", "M", "3XL", "L", "XS"])
+    (['7.5', '8', '10', '12'], ['XXS', 'XS', 'S', 'M', 'L', 'XL', '2XL', '3XL'])
+    >>> xep_co(["To", "Nhỏ", "S"]), xep_co(["3L", "2L", "L", "M", "S"]), xep_co(["10S", "8S", "6S"])
+    (['To', 'Nhỏ', 'S'], ['S', 'M', 'L', '2L', '3L'], ['6S', '8S', '10S'])
+    """
+    ds = list(cac_co)
+    dai_chu = any(co.upper() in {"S", "M", "L"} for co in ds)
+    hang = {co: _hang_co(co, dai_chu) for co in ds}
+    return ds if None in hang.values() else sorted(ds, key=lambda co: (hang[co], co))
+
+
+def chuan_ten(x: Any) -> str:
+    """Tên chi tiết để so khớp: file ghi bằng số hay bằng chữ thì cũng là một.
+
+    >>> chuan_ten(28), chuan_ten(28.0), chuan_ten(" 28 "), chuan_ten(7.5)
+    ('28', '28', '28', '7.5')
+    """
+    return str(int(x) if la_so(x) and x == int(x) else x).strip()
+
+
+def chuan_co(x: Any) -> str:
+    """Tên cỡ để so khớp. Như `chuan_ten`, thêm chuỗi "28.0", vì khóa của `order` luôn là chuỗi còn `size` có thể là số 28.0.
+
+    >>> chuan_co("28.0"), chuan_co(28.0), chuan_co("7.5"), chuan_co("08")
+    ('28', '28', '7.5', '08')
+    """
+    return re.sub(r"^(\d+)\.0+$", r"\1", chuan_ten(x))
+
+
+def gon(x: Any) -> str:
+    """Giá trị người dùng gửi lên, cắt ngắn để câu lỗi vẫn đọc được.
+
+    >>> gon(-3), gon(10**400)
+    ('-3', '1000000000000000000000000000000000000...')
+    """
+    chu = repr(x)
+    return chu if len(chu) <= 40 else chu[:37] + "..."
 
 
 def _nguyen(x: Any, ten: str, nho_nhat: int) -> int:
-    if not _so(x) or x != int(x) or x < nho_nhat:
-        raise LoiDe(f"{ten} phải là số nguyên từ {nho_nhat} trở lên, đang là {x!r}")
+    if not la_so(x) or x != int(x) or x < nho_nhat:
+        raise LoiDe(f"{ten} phải là số nguyên từ {nho_nhat} trở lên, đang là {gon(x)}")
     return int(x)
 
 
@@ -74,12 +146,12 @@ def _chi_tiet(p: Any, thu_tu: int) -> ChiTiet:
     """Một mục của `pieces`. Giữ nguyên số đỉnh và thứ tự đỉnh, chỉ dời góc hộp bao về (0, 0)."""
     if not isinstance(p, Mapping) or not {"id", "size", "quantity", "vertices"} <= p.keys():
         raise LoiDe(f"Mục thứ {thu_tu} trong pieces phải có đủ id, size, quantity và vertices")
-    ten, co = str(p["id"]).strip(), str(p["size"]).strip()
+    ten, co = chuan_ten(p["id"]), chuan_co(p["size"])
     if not ten or not co or "|" in ten or "|" in co:
         raise LoiDe(f"Mục thứ {thu_tu} trong pieces: id và size phải khác rỗng và không chứa ký tự '|'")
     nhan = f"{ten} cỡ {co}"
     dinh = p["vertices"]
-    if not isinstance(dinh, list) or not all(isinstance(q, (list, tuple)) and len(q) == 2 and all(map(_so, q)) for q in dinh):
+    if not isinstance(dinh, list) or not all(isinstance(q, (list, tuple)) and len(q) == 2 and all(map(la_so, q)) for q in dinh):
         raise LoiDe(f"Chi tiết {nhan}: vertices phải là danh sách [x, y]")
     if len(dinh) < 3 or dien_tich(dinh) <= 0:
         raise LoiDe(f"Chi tiết {nhan} không phải đa giác hợp lệ")
@@ -109,25 +181,26 @@ def doc_de(d: Any) -> DeThi:
     """
     if not isinstance(d, Mapping) or not {"W", "order", "pieces"} <= d.keys():
         raise LoiDe("File đề phải có đủ W, order và pieces")
-    if not _so(d["W"]) or d["W"] <= 0:
-        raise LoiDe(f"Khổ vải W phải là số dương, đang là {d['W']!r}")
+    if not la_so(d["W"]) or d["W"] <= 0:
+        raise LoiDe(f"Khổ vải W phải là số dương, đang là {gon(d['W'])}")
     if not isinstance(d["order"], Mapping) or not isinstance(d["pieces"], list):
         raise LoiDe("order phải là bảng {cỡ: số lượng} và pieces phải là danh sách")
     W = float(d["W"])
     dat: dict[str, int] = {}
     for khoa, n in d["order"].items():
-        co = str(khoa).strip()
+        co = chuan_co(khoa)
         if co in dat:
             raise LoiDe(f"Cỡ {co} bị lặp trong order")
         dat[co] = _nguyen(n, f"Số lượng cỡ {co}", 0)
-    thu_tu = {co: k for k, co in enumerate(THU_TU_CO)}
-    dat = {co: dat[co] for co in sorted(dat, key=lambda c: (thu_tu.get(c, len(thu_tu)), c)) if dat[co]}
+    thu_tu = tuple(xep_co(dat))
+    dat = {co: dat[co] for co in thu_tu if dat[co]}
     if not dat:
         raise LoiDe("Đơn hàng chưa có cỡ nào có số lượng lớn hơn 0")
 
     if len(d["pieces"]) > SO_CHI_TIET_TOI_DA:
         raise LoiDe(f"File đề có {len(d['pieces'])} mục trong pieces, nhiều hơn mức {SO_CHI_TIET_TOI_DA} mà phần mềm nhận")
     rap: dict[str, list[ChiTiet]] = {co: [] for co in dat}
+    ten_goc: dict[str, list[Any]] = {}
     da_co: set[tuple[str, str]] = set()
     so_luong: dict[str, dict[str, int]] = {}  # {chi tiết: {cỡ: số lượng}}, gồm cả cỡ không đặt để đối chiếu
     for i, p in enumerate(d["pieces"], 1):
@@ -141,16 +214,18 @@ def doc_de(d: Any) -> DeThi:
         if cao > W:
             raise LoiDe(f"Chi tiết {c.ten} cỡ {c.size} rộng {cao:g} mm, lớn hơn khổ vải {W:g} mm")
         da_co.add((c.ten, c.size))
+        if [p["size"], p["id"]] != [c.size, c.ten]:
+            ten_goc[f"{c.ten}|{c.size}"] = [p["size"], p["id"]]
         rap[c.size].append(c)
     for co, ds in rap.items():
         if not ds:
             raise LoiDe(f"Đơn đặt cỡ {co} nhưng không có rập cỡ này")
 
     thieu = {co: sorted(so_luong.keys() - {c.ten for c in ds}) for co, ds in rap.items()}
-    canh_bao = [f"Chi tiết {ten} có số lượng khác nhau giữa các cỡ: " + ", ".join(f"{co} {n}" for co, n in theo_co.items())
+    canh_bao = [f"Chi tiết {ten} có số lượng khác nhau giữa các cỡ (" + ", ".join(f"{co}: {n}" for co, n in theo_co.items()) + ")"
                 for ten, theo_co in so_luong.items() if len(set(theo_co.values())) > 1]
     canh_bao += [f"Chi tiết {c.ten} cỡ {co} có đường biên tự cắt" for co, ds in rap.items() for c in ds if _bien_tu_cat(c.hinh)]
-    return DeThi(W, dat, rap, {co: t for co, t in thieu.items() if t}, tuple(canh_bao))
+    return DeThi(W, dat, rap, {co: t for co, t in thieu.items() if t}, thu_tu, ten_goc, tuple(canh_bao))
 
 
 def lop_va_ban(don_hang: Mapping[str, int], bo: int, lop: int | None = None) -> tuple[int, int]:
@@ -212,11 +287,13 @@ def goi_y_ty_le(don_hang: Mapping[str, int], bo: int) -> dict[str, int]:
 
 
 def ket_qua_nop(rap: Mapping[str, Sequence[ChiTiet]], huong: str,
-                so_do: Iterable[tuple[int, int, Sequence[tuple[str, str, float, Sequence[Sequence[float]]]]]]) -> dict[str, Any]:
+                so_do: Iterable[tuple[int, int, Sequence[tuple[str, str, float, Sequence[Sequence[float]]]]]],
+                ten_goc: Mapping[str, Sequence[Any]] = {}) -> dict[str, Any]:
     """File kết quả ở mục 3.2 của đề. Mỗi sơ đồ là (tổng số lớp, số bàn trải, [(cỡ, tên chi tiết, góc, đỉnh)]).
 
     Bộ giác không ghi chi tiết nào thuộc bộ nào nên ở đây ghép lại: cùng cỡ thì chi tiết nào ghép với chi tiết nào
-    cũng được, riêng chế độ "Mỗi bộ 1 chiều" phải cùng góc. Không ghép đủ bộ thì báo `LoiDe`.
+    cũng được, riêng chế độ "Mỗi bộ 1 chiều" phải cùng góc. Không ghép đủ bộ thì báo `LoiDe`. Cỡ và tên chi tiết ghi lại
+    đúng như file đề (`ten_goc`, xem `DeThi`), kể cả kiểu số hay chữ, để đối chiếu với đề là khớp.
 
     >>> o = ((0.0, 0.0), (60.0, 0.0), (60.0, 80.0))
     >>> kq = ket_qua_nop({"S": [ChiTiet("R1", "S", o, 1)]}, "moi_bo", [(7, 2, [("S", "R1", 0.0, o), ("S", "R1", 180.0, o)])])
@@ -234,7 +311,8 @@ def ket_qua_nop(rap: Mapping[str, Sequence[ChiTiet]], huong: str,
             nhom = (co, goc if huong == "moi_bo" else 0.0)
             bo = (nhom, dem[nhom, ten] // sl[co, ten])
             dem[nhom, ten] += 1
-            placements.append({"marker_id": ma, "set_id": so_bo.setdefault(bo, len(so_bo) + 1), "size": co, "piece_id": ten,
+            size, piece_id = ten_goc.get(f"{ten}|{co}", (co, ten))
+            placements.append({"marker_id": ma, "set_id": so_bo.setdefault(bo, len(so_bo) + 1), "size": size, "piece_id": piece_id,
                                "vertices": [[round(float(x), 6), round(float(y), 6)] for x, y in dinh]})
         for nhom in {n for n, _ in dem}:
             if len({dem[nhom, c.ten] / c.so_luong for c in rap[nhom[0]]}) != 1:

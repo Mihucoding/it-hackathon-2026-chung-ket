@@ -379,5 +379,6 @@ def tim(hc: HieuChinh, kh: Sequence[tuple[Vec, int]], Q: Sequence[int], tren: Se
             r, vs, c = moi, v2, c2
             if len(tot) < 4000 or c < max(tot.values()):
                 tot[tuple(vs)] = c
-    ra = sorted((x, [(v, p) for v, p in zip(vs, ps) if any(v)]) for vs, x in tot.items())
+    ra = sorted((x, [(v, p) for v, p in zip(vs, ps) if any(v)]) for vs, x in tot.items()
+                if all(sum(v) <= max_bo for v in vs))
     return ra[:nhieu]

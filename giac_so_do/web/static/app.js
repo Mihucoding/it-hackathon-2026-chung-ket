@@ -2,16 +2,17 @@
 (() => {
   "use strict";
 
-  const PALETTE = [
-    "#257de0", "#f47230", "#00b894", "#f2a600",
-    "#ee7fac", "#008a17", "#6a4ce2", "#ec4647",
-    "#0ea5e9", "#d97706", "#14b8a6", "#9333ea",
+  const PALETTE = [ // màu từng cỡ, cùng thứ tự với MAU trong giac/xuat.py
+    "#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647",
+    "#bcd3f2", "#82ec9c", "#bb2d8c", "#968ff7", "#a27b74", "#e0d653", "#d0a4e4", "#9d73b0",
+    "#afc177", "#a3575f", "#9c40bf", "#43afc1", "#83ad6d", "#37d59f", "#eec4cf", "#7b63a3",
   ];
   const SVG_NS = "http://www.w3.org/2000/svg";
 
   const state = {
     sessionId: null,
     sizes: [],
+    thuTuCo: [], // mọi cỡ của đề đang mở, từ nhỏ tới lớn
     tenChiTiet: [],
     gocChoPhep: [0, 180],
     erp: null,
@@ -33,6 +34,8 @@
     nguon: "de", // "de": file đề chung kết; "dxf": rập DXF của xưởng
     de: null, // nội dung file đề đã đọc
     deTen: null,
+    deDaChay: null, // {de, ten, huong} của kết quả đang hiện; ô chọn đề bên trái có thể đã đổi sang đề khác
+    donChinh: null, // số từng cỡ khi đang xem bản mở từ gợi ý báo giá, khác đơn của đề
     donGoc: null, // {cỡ: số bộ cần cắt} đúng như trong file, để so khi người dùng sửa
     deSeq: 0,
     viec: "ca_don", // "ca_don": kế hoạch cả đơn; "ty_le": giác một sơ đồ theo số bộ người dùng chọn
@@ -81,6 +84,20 @@
     return tron.toLocaleString("vi-VN", { minimumFractionDigits: digits, maximumFractionDigits: digits });
   }
 
+  // Các cặp [cỡ, giá trị] từ cỡ nhỏ tới cỡ lớn. JavaScript tự đưa khóa là số nguyên lên đầu nên phải xếp theo danh sách của máy chủ
+  function theoCo(bang, thuTu = null) {
+    const ds = Object.entries(bang || {});
+    const theo = [thuTu, state.sizes, state.thuTuCo].find((t) => t && ds.every(([co]) => t.includes(co)));
+    return theo ? ds.sort(([a], [b]) => theo.indexOf(a) - theo.indexOf(b)) : ds;
+  }
+
+  // "2S 1M"; có cỡ bắt đầu bằng số thì "2×28 1×30", vì "228" không rõ là 2 bộ cỡ 28 hay 22 bộ cỡ 8
+  function chuTyLe(tyLe, thuTu = null) {
+    const ds = theoCo(tyLe, thuTu).filter(([, n]) => n > 0);
+    const nhan = ds.some(([co]) => /^\d/.test(co)) ? "×" : "";
+    return ds.map(([co, n]) => `${n}${nhan}${co}`).join(" ");
+  }
+
   function sizeColor(size) {
     const idx = state.sizes.indexOf(size);
     return PALETTE[(idx >= 0 ? idx : 0) % PALETTE.length];
@@ -118,7 +135,7 @@
     return [(x0 + x1) / 2, (y0 + y1) / 2];
   }
 
-  // --- Quản lý bảng size động (1..12 size) ---
+  // --- Quản lý bảng size động ---
   function setSizeRows(donHang) {
     const box = $("size-rows");
     box.innerHTML = "";
@@ -130,7 +147,6 @@
 
   function addSizeRow(size = "", qty = 50) {
     const box = $("size-rows");
-    if (box.children.length >= 12) return;
     const row = document.createElement("div");
     row.className = "size-row";
     row.innerHTML = `
@@ -147,6 +163,14 @@
     });
     box.appendChild(row);
     updateTotalOrder();
+  }
+
+  // Tên gợi ý cho dòng mới: size số thì đi tiếp theo bước đang dùng (28, 30, 32 → 34)
+  function tenSizeTiep() {
+    const so = [...$("size-rows").querySelectorAll(".sz-name")].map((o) => Number(o.value.trim() || NaN));
+    if (!so.length || !so.every(Number.isFinite)) return `SZ${so.length + 1}`;
+    const [truoc, cuoi] = [so.at(-2), so.at(-1)];
+    return String(cuoi + (cuoi > truoc ? cuoi - truoc : 2));
   }
 
   function readSizeRows() {
@@ -170,6 +194,7 @@
       if (Number.isFinite(v) && v > 0) total += v;
     }
     $("total-order-badge").textContent = `Tổng: ${total.toLocaleString("vi-VN")} áo`;
+    $("btn-add-size").disabled = $("size-rows").children.length >= PALETTE.length; // mỗi size một màu, cũng là mức máy chủ nhận
   }
 
   function escapeAttr(s) {
@@ -343,9 +368,9 @@
   function veBangTyLe() {
     const bang = $("de-ty-le");
     bang.innerHTML = "";
-    for (const [co, n] of Object.entries(state.tyLeGoiY || {})) {
+    for (const [co, n] of theoCo(state.tyLeGoiY, state.thuTuCo)) {
       const nhan = document.createElement("label");
-      nhan.append(co);
+      nhan.append(`Cỡ ${co}`);
       const o = document.createElement("input");
       Object.assign(o, { type: "number", min: "0", max: "50", step: "1", value: String(n) });
       o.dataset.co = co;
@@ -414,8 +439,8 @@
 
   function donDaSua() {
     if (!state.de || !state.donGoc) return [];
-    return Object.entries(state.donGoc).filter(([co, n]) => state.de.order[co] !== n)
-      .map(([co, n]) => `${co} ${n.toLocaleString("vi-VN")} → ${state.de.order[co].toLocaleString("vi-VN")}`);
+    return theoCo(state.donGoc, state.thuTuCo).filter(([co, n]) => state.de.order[co] !== n)
+      .map(([co, n]) => `${co}: ${n.toLocaleString("vi-VN")} → ${state.de.order[co].toLocaleString("vi-VN")}`);
   }
 
   // Thay đơn hàng của đề đang mở. File kết quả tính theo số mới nên phải nói rõ là khác đề gốc
@@ -449,7 +474,7 @@
       payload.lop_toi_da = payload.ao_toi_da = null; // hai ô này đang ẩn, số bộ do bảng tỷ lệ quyết định
     }
     payload.giay_moi_so_do = Number($("de-giay").value) || 6;
-    payload.so_lan_giac = parseInt($("de-lan").value, 10) || 8;
+    payload.so_lan_giac = parseInt($("de-lan").value, 10) || 18;
     payload.song_song_so_do = 2;
     payload.dung_uoc_tinh_thong_minh = true;
     return payload;
@@ -458,8 +483,8 @@
   // Bảng đơn hàng chỉ dựng khi mở file; dựng lại lúc đang sửa sẽ làm mất con trỏ trong ô người dùng vừa bấm sang
   function veBangDon(tt) {
     const trongFile = Object.fromEntries(Object.entries(state.de.order).map(([co, n]) => [co.trim(), n]));
-    state.donGoc = { ...tt.don_hang, ...trongFile }; // máy chủ xếp thứ tự cỡ và bỏ cỡ đặt 0, cỡ đó vẫn cần một dòng
-    const don = Object.entries(state.donGoc);
+    state.donGoc = trongFile; // máy chủ bỏ cỡ đặt 0, nhưng cỡ đó vẫn cần một dòng
+    const don = theoCo(state.donGoc, state.thuTuCo);
     const hang = don.map(([co, n]) => `<tr><td>${escapeHtml(co)}</td>` +
       `<td><input type="number" min="0" step="1" value="${n}" /></td><td></td><td></td></tr>`).join("");
     $("de-tom-tat").innerHTML = `<table class="data-table"><thead><tr><th>Cỡ</th><th>Số bộ cần cắt</th><th>Chi tiết/bộ</th><th>m²/bộ</th></tr></thead>` +
@@ -480,10 +505,10 @@
       m2.textContent = co in tt.m2_mot_bo ? fmtNum(tt.m2_mot_bo[co], 2) : "—";
     }
     $("de-file-status").textContent = `${state.deTen}: khổ vải ${tt.W.toLocaleString("vi-VN")} mm (cố định), ` +
-      `${tt.tong_san_pham.toLocaleString("vi-VN")} sản phẩm, cần ít nhất ${fmtNum(tt.met_vai_toi_thieu, 1)} m vải.`;
+      `${tt.tong_san_pham.toLocaleString("vi-VN")} sản phẩm. Xếp kín 100% cũng cần ${fmtNum(tt.met_vai_toi_thieu, 1)} m vải.`;
     dienGioiHan(tt.gioi_han);
     const bao = [
-      ...Object.entries(tt.thieu_chi_tiet).map(([co, ds]) => `Cỡ ${co} thiếu chi tiết ${ds.join(", ")}`),
+      ...theoCo(tt.thieu_chi_tiet, tt.thu_tu_co).map(([co, ds]) => `Cỡ ${co} thiếu chi tiết ${ds.join(", ")}`),
       ...tt.canh_bao,
     ];
     $("de-thieu").classList.toggle("hidden", !bao.length);
@@ -523,6 +548,7 @@
       const doiCo = Object.keys(state.tyLeGoiY || {}).join() !== Object.keys(tt.ty_le_goi_y).join();
       const doiChiTiet = [...$("de-goc-bang").querySelectorAll("select")].map((s) => s.dataset.ten).join() !== tt.ten_chi_tiet.join();
       state.tyLeGoiY = tt.ty_le_goi_y;
+      if (fileMoi) state.thuTuCo = tt.thu_tu_co;
       if (fileMoi) veBangDon(tt);
       if (fileMoi || doiChiTiet) veBangGoc(tt.ten_chi_tiet);
       if (fileMoi || doiCo || (doiGoiY && state.viec !== "ty_le")) veBangTyLe();
@@ -964,41 +990,144 @@
     $("cnc-status").classList.add("hidden");
     baoSuaTay();
     $("snap-soc").checked = coLuoiSoc(activeSoDo());
+    // Bản mở từ gợi ý báo giá cắt theo đơn đã chỉnh, khác đề: báo rõ và không cho xuất file nộp
+    state.donChinh = kq.don_da_chinh ? kq.don : null;
+    $("don-chinh").classList.toggle("hidden", !state.donChinh);
+    if (state.phuongAn) $("btn-xuat-de").disabled = Boolean(state.donChinh);
+    if (state.donChinh) {
+      $("don-chinh-chu").textContent = `Đang xem đơn đã chỉnh: ${theoCo(state.donChinh).map(([co, n]) => `${co}: ${n}`).join(", ")}. `
+        + "Khác số lượng trong đề nên không xuất file nộp.";
+    }
     capNhatPhanTheoLoai();
     renderAll();
     loadCncPath();
   }
 
   // --- Các phương án của file đề: máy chủ tính sẵn số liệu, bấm vào mới lấy hình ---
+  const NHAN_NHAT = { hs: "Hiệu suất cao nhất", ban: "Ít bàn nhất", tien: "Rẻ nhất" };
+  const GIA_MAU = { vai_m: 60000, ban: 500000 }; // giống giá mặc định của máy chủ (giac/danh_doi.py, lớp Gia)
+  const laGiaMau = (gia) => gia.vai_m === GIA_MAU.vai_m && gia.ban === GIA_MAU.ban;
+  const NHAT_GON = { hs: "Ít vải", ban: "Ít bàn", tien: "Rẻ" }; // bản đứng đầu hai mặt: "Ít bàn, rẻ nhất"
+  const HINH_NHAN = { // nét vẽ 24×24: tấm vải khít, bàn cắt, đồng tiền, cán cân, bàn ngắn, chồng lớp, vòng dự phòng, tay kéo
+    hs: "M4 5h16v14H4zM4 12h9V5M13 12v7M13 15h7",
+    ban: "M3 9h18M5 9v10M19 9v10M7 5h10v4H7z",
+    tien: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 8v8M9.5 8h3.2a2.2 2.2 0 0 1 0 4.4H9.5M8 14h6",
+    can_bang: "M12 4v16M8 20h8M5 7h14M5 7l-2.5 6h5zM19 7l-2.5 6h5z",
+    ngan: "M4 8v8M20 8v8M7 12h10M9.5 9.5 7 12l2.5 2.5M14.5 9.5 17 12l-2.5 2.5",
+    mong: "M4 14l8 4 8-4M4 10l8 4 8-4-8-4z",
+    du_phong: "M4 12a8 8 0 1 1 2.6 5.9M4 20v-5h5",
+    tu_chon: "M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4",
+  };
+
+  // Tên đặc trưng của một phương án: [mã, chữ, phần so với bản mốc `goc`]. "Nhất" chỉ gắn cho đúng một bản, tính theo số
+  // đang có trên màn hình
+  function tenPhuongAn(p, i, nhat, goc) {
+    const dau = Object.keys(nhat).filter((ma) => nhat[ma] === i);
+    if (p.ten && !dau.length) return [["tu_chon", p.ten]];
+    const gop = dau.length === 3 ? "Ít vải, ít bàn, rẻ nhất" : dau.length === 2 ? `${NHAT_GON[dau[0]]}, ${NHAT_GON[dau[1]].toLowerCase()} nhất` : NHAN_NHAT[dau[0]];
+    const ten = dau.map((ma, k) => [ma, k ? "" : gop]);
+    const rieng = (p.nhan || []).flatMap((ma) => ({
+      can_bang: [[ma, "Cân bằng"]],
+      ngan: [[ma, `Bàn ngắn ${fmtNum(p.dai_nhat_m, 2)} m`, goc.dai_nhat_m > p.dai_nhat_m && `thay vì ${fmtNum(goc.dai_nhat_m, 2)} m`]],
+      mong: [[ma, `Xấp mỏng ${p.lop_nhat} lớp`, goc.lop_nhat > p.lop_nhat && `thay vì ${goc.lop_nhat}`]],
+      du_phong: [[ma, "Dự phòng", "nhóm sơ đồ khác"]],
+    }[ma] || []));
+    const kq = [...ten, ...rieng];
+    return kq.length ? kq : [["tu_chon", "Bản khác"]];
+  }
+
+  // Số liệu của mọi phương án theo số đang có, kèm bản nào đứng đầu từng mặt
+  function soCacPhuongAn(pa) {
+    // Phương án đã mở thì lấy số đang có trên màn hình, vì người dùng có thể đã chỉnh tay
+    const soDo = pa.ds.map((_, i) => (i === pa.dang ? state.soDoList : (pa.kq[i] || {}).so_do));
+    const so = pa.ds.map((p, i) => {
+      const x = soDo[i] ? { ...p, ...tinhChiTieu(soDo[i]) } : { ...p };
+      x.tien = x.tong_vai_m * pa.gia.vai_m + x.so_ban * pa.gia.ban;
+      return x;
+    });
+    const tron = (x) => Number(x.toFixed(2));
+    // Đơn đã chỉnh thì không so chung được; bản chỉnh tay còn lỗi thì không được mang chữ "nhất"
+    const chung = so.map((p, i) => i).filter((i) => !pa.ds[i].donChinh);
+    const dung = chung.filter((i) => !(soDo[i] || []).some((sd) => !sd.hop_le));
+    const xet = dung.length ? dung : chung;
+    const dau = (...khoa) => [...xet].sort((a, b) => khoa.reduce((s, f) => s || f(so[a]) - f(so[b]), 0))[0];
+    const vai = (p) => tron(p.tong_vai_m);
+    return { so, soDo, nhat: { hs: dau((p) => -tron(p.hieu_suat_pct), (p) => p.so_ban), ban: dau((p) => p.so_ban, vai), tien: dau((p) => p.tien, vai) } };
+  }
+
   function renderPhuongAn() {
     const pa = state.phuongAn;
     $("phuong-an-card").classList.toggle("hidden", !pa);
     if (!pa) return;
-    // Phương án đã mở thì lấy số đang có trên màn hình, vì người dùng có thể đã chỉnh tay
-    const soDo = pa.ds.map((_, i) => (i === pa.dang ? state.soDoList : (pa.kq[i] || {}).so_do));
-    const so = pa.ds.map((p, i) => (soDo[i] ? tinhChiTieu(soDo[i]) : p));
-    const tron = (x) => Number(x.toFixed(2));
-    const hsNhat = Math.max(...so.map((p) => tron(p.hieu_suat_pct)));
-    const banNhat = Math.min(...so.map((p) => p.so_ban));
-    const vaiNhat = Math.min(...so.map((p) => tron(p.tong_vai_m)));
+    const { so, soDo, nhat } = soCacPhuongAn(pa);
+    const goc = so[nhat.hs];
+    const thangHet = nhat.hs === nhat.ban && nhat.hs === nhat.tien;
     $("phuong-an-ghi-chu").textContent = pa.ds.length < 3
       ? `Với giới hạn đang đặt, đơn này chỉ ghép được ${pa.ds.length} cách cắt.`
-      : "Mặc định chọn hiệu suất cao nhất. Bấm để xem, chỉnh và tải.";
+      : thangHet ? "Một bản thắng cả ba mục tiêu. Các bản kia tốn thêm một chút để đổi lấy lợi thế khác."
+      : "Số nhỏ bên dưới là chênh lệch so với bản hiệu suất cao nhất.";
+    $("phuong-an-gia").textContent = `${laGiaMau(pa.gia) ? "Giá mẫu" : "Giá"}: ${fmtMoney(pa.gia.vai_m)}/m vải, ${fmtMoney(pa.gia.ban)}/bàn`;
+    const lech = (x, le, donVi, totKhiAm = true) => { // chênh lệch có dấu, xanh khi tốt hơn
+      if (Math.abs(x) < 0.5 * 10 ** -le) return "<small>bằng</small>";
+      return `<small class="${x < 0 === totKhiAm ? "tot" : "kem"}">${x > 0 ? "+" : "−"}${fmtNum(Math.abs(x), le)}${donVi}</small>`;
+    };
     $("phuong-an-ds").innerHTML = so.map((p, i) => {
-      const them = tron(p.tong_vai_m) - vaiNhat;
-      const dangDung = i === pa.dang ? '<span class="badge badge-info">Đang dùng</span>' : "";
-      const nhan = [
-        (soDo[i] || []).some((sd) => !sd.hop_le) && ((soDo[i] || []).every((sd) => sd.hop_le || chiSaiGoc(sd)) ? ["warn", "Ngoài luật góc"] : ["danger", "Có lỗi"]),
-        tron(p.hieu_suat_pct) === hsNhat && ["ok", "Hiệu suất cao nhất"],
-        p.so_ban === banNhat && ["muted", "Ít bàn nhất"],
-      ].filter(Boolean).map(([kieu, chu]) => `<span class="badge badge-${kieu}">${chu}</span>`).join("");
+      const ten = tenPhuongAn(p, i, nhat, goc);
+      const noi = new Set(ten.map(([ma]) => ma));
+      const sai = (soDo[i] || []).filter((sd) => !sd.hop_le);
+      const loi = sai.length ? (sai.every(chiSaiGoc) ? ["warn", "Ngoài luật góc"] : ["danger", "Có lỗi"]) : null;
+      const nhan = (i === pa.dang ? '<span class="badge badge-info">Đang dùng</span>' : "") +
+        (loi ? `<span class="badge badge-${loi[0]}">${loi[1]}</span>` : "");
+      const laGoc = i === nhat.hs, khac = laGoc || pa.ds[i].donChinh;
+      const o = (ma, chu, kem) => `<span class="pa-o ${ma}${noi.has(ma) ? " noi" : ""}"><strong>${chu}</strong>${khac ? "" : kem}</span>`;
+      const ghiChu = laGoc ? "làm mốc để so các bản kia" : khac ? escapeHtml(pa.ds[i].ghiChu || "") : "";
       return `<button type="button" class="phuong-an${i === pa.dang ? " active" : ""}" data-so="${i}" aria-pressed="${i === pa.dang}" ` +
-        `data-chu-thich="Chọn phương án (PA) này. Số mét vải thêm được so với cách dùng ít vải nhất.">` +
-        `<span class="pa-dau"><span class="pa-ten">PA ${i + 1}</span>${dangDung}<span class="pa-hs">${fmtNum(p.hieu_suat_pct, 2)}%</span></span>` +
-        `<span class="pa-phu"><strong>${fmtNum(p.tong_vai_m, 2)} m</strong> ` +
-        `<span>${p.so_so_do} sơ đồ, ${p.so_ban} bàn</span></span>` +
-        `<span class="pa-nhan">${them > 0 ? `<span>thêm ${fmtNum(them, 2)} m</span>` : ""}${nhan}</span></button>`;
+        `data-chu-thich="Mở phương án này để xem hình, chỉnh tay và tải file. ${p.so_so_do} sơ đồ, sơ đồ dài nhất ${fmtNum(p.dai_nhat_m, 2)} m, bàn cao nhất ${p.lop_nhat} lớp.">` +
+        `<span class="pa-dau"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${HINH_NHAN[ten[0][0]]}"/></svg>` +
+        `<span class="pa-ten">${ten.filter(([, chu]) => chu).map(([, chu, so]) => escapeHtml(chu) + (so ? `<span class="pa-thay"> ${so}</span>` : "")).join(" · ")}</span>${nhan}</span>` +
+        `<span class="pa-so">${o("hs", `${fmtNum(p.hieu_suat_pct, 2)}%`, lech(p.hieu_suat_pct - goc.hieu_suat_pct, 2, "", false))}` +
+        o("vai", `${fmtNum(p.tong_vai_m, 2)} m`, lech(p.tong_vai_m - goc.tong_vai_m, 2, " m")) +
+        o("ban", `${p.so_ban} bàn`, lech(p.so_ban - goc.so_ban, 0, "")) +
+        o("tien", `${fmtNum(p.tien / 1e6, 2)} tr`, lech((p.tien - goc.tien) / 1e6, 2, " tr")) +
+        `${ghiChu ? `<small class="pa-moc">${ghiChu}</small>` : ""}</span></button>`;
     }).join("");
+  }
+
+  // Thay danh sách phương án mà vẫn giữ phần đã mở và đã chỉnh tay của những bản còn lại (nhận ra nhau bằng `khoa`)
+  function thayDanhSach(ds) {
+    const pa = state.phuongAn;
+    const dangMo = pa.ds[pa.dang].khoa;
+    const kq = new Map(pa.ds.map((p, i) => [p.khoa, pa.kq[i]]));
+    pa.ds = ds;
+    pa.kq = {};
+    ds.forEach((p, i) => { if (kq.get(p.khoa)) pa.kq[i] = kq.get(p.khoa); });
+    pa.dang = ds.findIndex((p) => p.khoa === dangMo);
+  }
+
+  const daChinhTay = (kq) => ((kq || {}).so_do || []).some((sd) => (sd.lichSu || []).length > 1 || (sd.khoa && sd.khoa.size) || chuaLuu(sd));
+
+  // Đổi giá thì bản rẻ nhất có thể là bản khác. Bản đang xem và bản đã chỉnh tay thì giữ lại dù không còn đặc trưng gì
+  function doiGia(gia, dsMoi) {
+    const pa = state.phuongAn;
+    if (!pa) return;
+    pa.gia = gia;
+    const giu = pa.ds.filter((p, i) => !dsMoi.some((m) => m.khoa === p.khoa) && (p.ten || i === pa.dang || p.khoa === pa.dangMo || daChinhTay(pa.kq[i])));
+    thayDanhSach([...dsMoi, ...giu.map((p) => (p.ten ? p : { ...p, nhan: [] }))]);
+    renderPhuongAn();
+  }
+
+  // Mở một kế hoạch từ thanh đánh đổi hoặc gợi ý báo giá thành phương án thêm; bản thêm trước đó chưa chỉnh gì thì thay chỗ
+  async function moKeHoach(kq, ten, ghiChu) {
+    const pa = state.phuongAn;
+    if (!pa) return;
+    const p = kq.phuong_an;
+    if (!pa.ds.some((x) => x.khoa === p.khoa)) {
+      thayDanhSach([...pa.ds.filter((x, i) => !x.ten || i === pa.dang || x.khoa === pa.dangMo || daChinhTay(pa.kq[i])),
+        { ...p, nhan: [], ten, ghiChu, donChinh: kq.don_da_chinh ? kq.don : null }]);
+      pa.kq[pa.ds.length - 1] = kq;
+      renderPhuongAn();
+    }
+    await chonPhuongAn(pa.ds.findIndex((x) => x.khoa === p.khoa));
   }
 
   async function chonPhuongAn(i) {
@@ -1008,28 +1137,46 @@
       baoTrangThai("info", "Đang sửa sơ đồ, hãy đợi xong rồi đổi phương án.");
       return;
     }
+    // Người dùng có thể đổi giá trong lúc chờ làm danh sách xếp lại, nên nhớ bản này bằng khóa chứ không bằng số thứ tự
+    const khoa = pa.dangMo = pa.ds[i].khoa;
+    const nay = () => pa.ds.findIndex((p) => p.khoa === khoa);
     state.busy = true;
     $("phuong-an-ds").children[i].setAttribute("aria-busy", "true");
     try {
       if (!pa.kq[i]) {
         const res = await fetch("/api/phuong-an", {
-          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session_id: pa.goc, so: i }),
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session_id: pa.goc, khoa }),
         });
         const kq = await res.json();
         if (!res.ok) throw new Error(kq.loi || `Lỗi máy chủ (${res.status})`);
-        pa.kq[i] = kq;
+        pa.kq[nay()] = kq;
       }
       await choKiemXong(); // lưu nốt chỉnh tay của phương án đang xem
-      pa.kq[pa.dang] = { session_id: state.sessionId, erp: state.erp, so_do: state.soDoList };
-      pa.dang = i;
-      hienKetQua(pa.kq[i]);
+      pa.kq[pa.dang] = { ...pa.kq[pa.dang], session_id: state.sessionId, erp: state.erp, so_do: state.soDoList };
+      pa.dang = nay();
+      hienKetQua(pa.kq[pa.dang]);
     } catch (err) {
       baoTrangThai("danger", err.message || String(err));
     } finally {
       state.busy = false;
+      pa.dangMo = null;
       renderPhuongAn();
-      $("phuong-an-ds").children[i].focus();
+      const the = $("phuong-an-ds").children[nay()];
+      if (the) the.focus();
     }
+  }
+
+  // Kế hoạch cả đơn của đề chạy ở nền để xem được từng bước và dừng được (chung_ket.js); việc khác thì chờ một lượt
+  async function layKetQua(payload) {
+    if (payload.de && !payload.ty_le && window.GiacTrucTiep) return window.GiacTrucTiep(payload);
+    const res = await fetch("/api/plan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.loi || `Lỗi máy chủ (${res.status})`);
+    return data;
   }
 
   async function runPlan(payload, tuForm = false) {
@@ -1047,15 +1194,7 @@
     $("btn-pareto").disabled = true;
     btn.textContent = "Đang chia đơn & giác sơ đồ...";
     try {
-      const res = await fetch("/api/plan", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.loi || `Lỗi máy chủ (${res.status})`);
-      }
+      const data = await layKetQua(payload);
       state.chuKyDon = chuKyDon(payload);
       state.chuKyForm = tuForm ? state.chuKyDon : null;
       state.kqDe = Boolean(data.de);
@@ -1064,18 +1203,22 @@
       state.sizes = data.sizes || [];
       state.tenChiTiet = data.ten_chi_tiet || [];
       state.gocChoPhep = data.goc_cho_phep || [0, 180];
-      state.phuongAn = (data.phuong_an || []).length ? { ds: data.phuong_an, dang: 0, goc: data.session_id, kq: {} } : null;
+      state.phuongAn = (data.phuong_an || []).length ? { ds: data.phuong_an, dang: 0, goc: data.session_id, kq: {}, gia: data.gia } : null;
+      // Giữ cả giới hạn người dùng đã nhập cho lượt này: ô bên trái có thể đã sửa mà chưa chạy lại
+      state.deDaChay = data.de ? { de: payload.de, ten: payload.ten_file, huong: payload.huong,
+        gioiHan: Object.fromEntries(Object.entries(data.de.gioi_han).filter(([, o]) => !o.de_xuat).map(([k, o]) => [k, o.gia_tri])) } : null;
 
       // Ghi rõ sơ đồ đang hiện thuộc đề nào, vì ô chọn bên trái có thể đã đổi sang đề khác
       const phien = data.de ? `Kết quả: ${payload.ten_file}` : `Phiên: ${data.session_id.slice(0, 8)}`;
-      $("session-badge").textContent = `${phien} · ${fmtNum(data.thoi_gian_s, 1)} giây`;
+      $("session-badge").textContent = `${phien} · ${fmtNum(state.giayTinh, 1)} giây`;
       $("session-badge").className = "pill pill-info";
       if (state.tenChiTiet.length) {
         $("piece-names-hint").textContent = "Chi tiết trong rập: " + state.tenChiTiet.join(", ");
       }
-      $("kpi-solver").textContent = `Giác thử ${data.so_lan_giac} sơ đồ trong ${fmtNum(data.thoi_gian_s, 1)} giây`;
+      $("kpi-solver").textContent = `Giác thử ${data.so_lan_giac} sơ đồ trong ${fmtNum(state.giayTinh, 1)} giây`;
       $("btn-xuat-de").disabled = !data.de || Boolean(data.de.ty_le);
       hienKetQua(data);
+      document.dispatchEvent(new Event("giac:ket-qua")); // báo giá và kiểm định đang mở thì tính lại theo kết quả này
       // Màn hình hẹp xếp kết quả bên dưới form: cuộn tới để thấy ngay
       if (window.innerWidth <= 1200) $("khung-ket-qua").scrollIntoView({ block: "start" });
     } catch (err) {
@@ -1149,6 +1292,8 @@
     let payload;
     try {
       payload = buildPayloadFromForm();
+      // Lượt này giữ một kết nối tới khi xong, để lâu quá thì đường hầm công khai ngắt. Người dùng tự đổi số lượt thì theo số đó
+      if (state.nguon === "de" && $("de-lan").value === $("de-lan").defaultValue) payload.so_lan_giac = 8;
     } catch (err) {
       setFormError(err.message || String(err));
       return;
@@ -2428,27 +2573,33 @@
     }
   }
 
-  // Tải file kết quả JSON của đề; máy chủ kiểm lại cả kế hoạch, còn lỗi thì từ chối
+  // File kết quả JSON của đề, theo đúng vị trí đang hiện; máy chủ kiểm lại cả kế hoạch, còn lỗi thì từ chối
+  async function layFileNop() {
+    if (state.donChinh) throw new Error("Bản này cắt theo đơn đã chỉnh, khác đề. Hãy bấm Về đơn gốc rồi mới xuất file nộp.");
+    chanNgoaiLuat();
+    const res = await fetch("/api/export-de", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        session_id: state.sessionId,
+        vi_tri: state.soDoList.map((sd) => sd.chi_tiet.map(({ ma, goc, tx, ty }) => ({ ma, goc, tx, ty }))),
+      }),
+    });
+    if (!res.ok) throw new Error((await res.json()).loi || `Lỗi xuất file (${res.status})`);
+    const ten = decodeURIComponent((res.headers.get("Content-Disposition") || "").split("filename*=UTF-8''")[1] || "ket_qua.json");
+    return new File([await res.blob()], ten, { type: "application/json" });
+  }
+
   async function xuatKetQuaDe() {
     const btn = $("btn-xuat-de");
     btn.disabled = true;
     try {
       await choKiemXong();
-      chanNgoaiLuat();
-      const res = await fetch("/api/export-de", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          session_id: state.sessionId,
-          vi_tri: state.soDoList.map((sd) => sd.chi_tiet.map(({ ma, goc, tx, ty }) => ({ ma, goc, tx, ty }))),
-        }),
-      });
-      if (!res.ok) throw new Error((await res.json()).loi || `Lỗi xuất file (${res.status})`);
-      const ten = decodeURIComponent((res.headers.get("Content-Disposition") || "").split("filename*=UTF-8''")[1] || "ket_qua.json");
-      const url = URL.createObjectURL(await res.blob());
-      taiTuUrl(url, ten);
+      const file = await layFileNop();
+      const url = URL.createObjectURL(file);
+      taiTuUrl(url, file.name);
       setTimeout(() => URL.revokeObjectURL(url), 60000);
-      baoTrangThai("ok", `Đã tải ${ten}. Kết quả đã được kiểm lại và hợp lệ.`);
+      baoTrangThai("ok", `Đã tải ${file.name}. Kết quả đã được kiểm lại và hợp lệ.`);
     } catch (err) {
       baoTrangThai("danger", err.message || String(err));
     } finally {
@@ -2468,15 +2619,12 @@
       btn.type = "button";
       btn.className = "marker-tab" + (idx === state.activeIndex ? " active" : "");
       btn.setAttribute("aria-pressed", String(idx === state.activeIndex));
-      const ratioStr = Object.entries(sd.ty_le)
-        .filter(([, n]) => n > 0)
-        .map(([s, n]) => `${n}${s}`)
-        .join(" ");
+      const ratioStr = chuTyLe(sd.ty_le);
       if (ratioStr.length > 18) btn.classList.add("nhieu-co");
       const [lopDau, chuDau] = chiSaiGoc(sd) ? ["dau-lech", "ngoài luật góc"] : ["dau-loi", "đang có lỗi"];
       const canhBao = sd.hop_le ? "" : `<b class="dau-tab ${lopDau}" title="${chuDau}" role="img" aria-label="${chuDau}">!</b>`;
       const hs = `<span class="tab-sub">${fmtNum(sd.hieu_suat_pct, 1)}%</span>`;
-      btn.dataset.chuThich = "Chọn sơ đồ để xem và sửa. Số trước mỗi cỡ là số bộ trên một lớp vải.";
+      btn.dataset.chuThich = `Chọn sơ đồ để xem và sửa. Một lớp vải có ${theoCo(sd.ty_le).filter(([, n]) => n).map(([co, n]) => `${n} bộ cỡ ${co}`).join(", ")}.`;
       btn.innerHTML = state.kqDe
         ? `<span>SĐ ${idx + 1}${canhBao}${hs}</span> <span class="ty-le-so-do">${escapeHtml(ratioStr)}</span>`
         : `SĐ ${idx + 1}: ${escapeHtml(ratioStr)}${canhBao}${hs}`;
@@ -2487,6 +2635,7 @@
       });
       box.appendChild(btn);
     });
+    if (box.scrollHeight > box.clientHeight) box.scrollTop = box.children[state.activeIndex].offsetTop - box.children[0].offsetTop;
   }
 
   function renderMarkerMeta() {
@@ -2599,7 +2748,7 @@
     if (!erp) return;
     const tbody = $("size-summary-body");
     tbody.innerHTML = "";
-    for (const [s, info] of Object.entries(erp.chi_tiet_size || {})) {
+    for (const [s, info] of theoCo(erp.chi_tiet_size)) {
       const tr = document.createElement("tr");
       const diffTxt = info.du > 0 ? `+${info.du}` : String(info.du);
       tr.innerHTML = `
@@ -2619,28 +2768,39 @@
   const ZOOM_MIN = 0.5;
   const ZOOM_MAX = 12.0;
 
-  function tinhKhungVua(maxX, kho, vpW, vpH) {
+  // Khung nhìn 100%: tấm vải to nhất có thể, nằm giữa. `goc` là chỗ hai nhóm nút ở hai góc trên, tính bằng px: `w` từ mép phải,
+  // `trai` từ mép trái, cao `h`
+  function tinhKhungVua(maxX, kho, vpW, vpH, goc = null) {
     const rong = Math.max(vpW || 800, 120);
     const cao = Math.max(vpH || 400, 120);
     const mX = Math.max(maxX || 1000, 200);
     const k = Math.max(kho || 1000, 100);
-    const leNgang = 80;
-    const doc = (rong - leNgang) * 500 < mX * 36;
+    const [leTrai, lePhai] = [80, 14]; // bên trái chừa chỗ cho thước
+    const doc = (rong - leTrai) * 500 < mX * 36;
     const tren = 18;
     const duoi = doc ? 48 : 18;
-    const tyLe = Math.max(0.001, Math.min((rong - leNgang) / mX, (cao - tren - duoi) / k));
-    const padX = leNgang / tyLe;
-    const fitW = mX + padX;
-    const fitH = k + (tren + duoi) / tyLe;
-    // Mở rộng đúng tỷ lệ viewport quanh tâm để preserveAspectRatio khớp 1:1
-    const vpRatio = rong / cao;
-    let w = fitW;
-    let h = fitH;
-    if (w / h < vpRatio) w = h * vpRatio;
-    else h = w / vpRatio;
-    const cx = -padX / 2 + fitW / 2;
-    const cy = -tren / tyLe + fitH / 2;
-    return { x: cx - w / 2, y: cy - h / 2, w, h, doc, tyLe, maxX: mX, kho: k, vpW: rong, vpH: cao };
+    const vua = (phai, botDoc) => Math.max(0.001, Math.min((rong - leTrai - phai) / mX, (cao - tren - duoi - botDoc) / k));
+    const giua = (s) => [leTrai + (rong - leTrai - lePhai - mX * s) / 2, tren + (cao - tren - duoi - k * s) / 2];
+    let tyLe = vua(lePhai, 0);
+    let [trai, dinh] = giua(tyLe);
+    const mepTrai = Math.max(leTrai, (goc && goc.trai) || 0);
+    if (goc && dinh - tren < goc.h && (trai + mX * tyLe > rong - goc.w || trai < mepTrai)) {
+      // Nút che mất góc vải: thu tấm vải vào giữa hai nhóm nút hoặc nhích xuống dưới, cách nào giữ hình to hơn thì chọn
+      const [oGiua, xuongDuoi] = [vua(goc.w + mepTrai - leTrai, 0), vua(lePhai, goc.h)];
+      tyLe = Math.max(oGiua, xuongDuoi);
+      [trai, dinh] = giua(tyLe);
+      if (oGiua >= xuongDuoi) trai = Math.max(mepTrai, Math.min(trai, rong - goc.w - mX * tyLe));
+      else dinh = Math.max(dinh, tren + goc.h);
+    }
+    return { x: -trai / tyLe, y: -dinh / tyLe, w: rong / tyLe, h: cao / tyLe, doc, tyLe, maxX: mX, kho: k, vpW: rong, vpH: cao };
+  }
+
+  // Khung vừa cho kích thước thật đang có trên màn hình, chừa chỗ cho hai nhóm nút ở góc
+  function khungVuaManHinh(maxX, kho) {
+    const khung = $("svg-viewport");
+    const [k, t, p] = [khung, ...[".nut-goc-trai", ".nut-goc-phai"].map((o) => document.querySelector(o))].map((o) => o.getBoundingClientRect());
+    return tinhKhungVua(maxX, kho, khung.clientWidth, khung.clientHeight,
+      p.width ? { w: k.right - p.left + 10, trai: t.width ? t.right - k.left + 10 : 0, h: Math.max(p.bottom, t.bottom) - k.top } : null);
   }
 
   function kepKhungNhin(view, baseView, maxX, kho) {
@@ -2756,9 +2916,8 @@
     nut.setAttribute("aria-pressed", String(state.fullscreen));
     nut.querySelector("span").textContent = state.fullscreen ? "Thu gọn" : "Toàn màn hình";
     requestAnimationFrame(() => {
-      const khung = $("svg-viewport");
-      if (state.baseView && khung && activeSoDo()) {
-        const bMoi = tinhKhungVua(state.baseView.maxX, state.baseView.kho, khung.clientWidth, khung.clientHeight);
+      if (state.baseView && activeSoDo()) {
+        const bMoi = khungVuaManHinh(state.baseView.maxX, state.baseView.kho);
         state.baseView = bMoi;
         if (state.zoom <= 1.001) {
           state.view = { x: bMoi.x, y: bMoi.y, w: bMoi.w, h: bMoi.h };
@@ -2799,8 +2958,7 @@
       }
     }
     // Thước dừng ở vạch 500 mm cuối trong khổ, không tính phần trống để kéo mảnh.
-    const khung = $("svg-viewport");
-    const bMoi = tinhKhungVua(maxPieceX, kho, khung.clientWidth, khung.clientHeight);
+    const bMoi = khungVuaManHinh(maxPieceX, kho);
     state.baseView = bMoi;
     if (!state.view || state.zoom <= 1.001) {
       state.view = { x: bMoi.x, y: bMoi.y, w: bMoi.w, h: bMoi.h };
@@ -2887,7 +3045,8 @@
       }));
       const lbl = createSvgEl("text", {
         x: -16, y: sy, fill: "#475569", "font-size": 34,
-        "text-anchor": "end", "dominant-baseline": "central", "font-family": "monospace",
+        "text-anchor": "end", "font-family": "monospace",
+        "dominant-baseline": y ? "central" : "auto", // số 0 nằm trên vạch, khỏi đè lên "0,0 m" của trục ngang
         "data-axis": "y",
       });
       lbl.textContent = `${y}`;
@@ -3561,6 +3720,8 @@
     $("btn-optimize-marker").disabled = !hasMarker || state.markerBusy;
     $("show-splice").disabled = !goiYNoiVai(sd).length;
 
+    if (hasPiece) state.daChonManh = true; // đã biết bấm vào mảnh thì thôi nhắc
+    $("goi-y-bam").classList.toggle("hidden", !hasMarker || Boolean(state.daChonManh));
     if (hasPiece) {
       const khoaGoc = lyDoKhoaGoc(sd, ct);
       const nhanCheDo = tuDo ? (gocHopLeManh(sd, ct, ct.goc) ? " · xoay tự do" : " · góc này ngoài luật") : (khoaGoc ? ` · ${khoaGoc}` : (cungChieu ? " · Mỗi bộ 1 chiều (R: xoay cả bộ)" : ""));
@@ -3794,7 +3955,8 @@
     if (!daTat()) mo($("btn-open-intro"));
   }
 
-  const coKhungMo = () => Boolean(document.querySelector(".modal:not(.hidden)")); // phím tắt của sơ đồ phải im
+  // Đang mở khung nổi, đang ở khu khác hoặc máy đang chạy: phím tắt của sơ đồ phải im
+  const coKhungMo = () => Boolean(document.querySelector(".modal:not(.hidden)")) || $("khung-ket-qua").dataset.khu !== "so_do";
 
   function initEvents() {
     // Ô sai nằm trong phần thu gọn hoặc tab ẩn thì phải mở ra, nếu không trình duyệt chặn nút Chạy mà không báo gì
@@ -3837,8 +3999,9 @@
     }
 
     // Nút thêm/mẫu size
-    $("btn-add-size").addEventListener("click", () => addSizeRow(`SZ${$("size-rows").children.length + 1}`, 50));
+    $("btn-add-size").addEventListener("click", () => addSizeRow(tenSizeTiep(), 50));
     $("btn-preset-4").addEventListener("click", () => setSizeRows({ S: 100, M: 250, L: 200, XL: 50 }));
+    $("btn-preset-so").addEventListener("click", () => setSizeRows({ 26: 40, 28: 80, 30: 120, 32: 140, 34: 120, 36: 80, 38: 60, 40: 40 }));
     $("btn-preset-6").addEventListener("click", () => setSizeRows({ XS: 40, S: 80, M: 140, L: 120, XL: 60, "2XL": 40 }));
 
     // Upload file DXF
@@ -4185,8 +4348,9 @@
 
     // Cập nhật khung nhìn nhẹ (không rebuild DOM) ở mọi mức zoom
     new ResizeObserver(() => {
+      if (!viewport.clientWidth) return; // đang ở khu khác, khung vẽ bị ẩn
       if (!state.soDoList.length || state.drag || state.pan || !activeSoDo()) return;
-      const bMoi = tinhKhungVua(state.baseView ? state.baseView.maxX : Math.max(activeSoDo().dai_mm || 1000, 200), activeSoDo().kho_vai, viewport.clientWidth, viewport.clientHeight);
+      const bMoi = khungVuaManHinh(state.baseView ? state.baseView.maxX : Math.max(activeSoDo().dai_mm || 1000, 200), activeSoDo().kho_vai);
       state.baseView = bMoi;
       if (!state.view || state.zoom <= 1.001) {
         state.view = { x: bMoi.x, y: bMoi.y, w: bMoi.w, h: bMoi.h };
@@ -4395,6 +4559,12 @@
       }
     });
   }
+
+  // Cổng cho phần chung kết (chung_ket.js): dùng chung trạng thái, cách ghi số và các thao tác có sẵn
+  window.GiacSoDo = {
+    state, $, fmtNum, fmtMoney, escapeHtml, escapeAttr, theoCo, chuTyLe, sizeColor, PALETTE, laDeXuat, payloadTuDe, layFileNop, choKiemXong,
+    doiGia, moKeHoach, chonPhuongAn, taoKhungNoi, coKhungMo, laGiaMau,
+  };
 
   // Boot
   setSizeRows({ S: 100, M: 250, L: 200, XL: 50 });

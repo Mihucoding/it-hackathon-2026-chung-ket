@@ -6,6 +6,7 @@ Chạy (trong `giac_so_do/`):
 from __future__ import annotations
 
 import copy
+import doctest
 import http.client
 import json
 import tempfile
@@ -17,8 +18,10 @@ from typing import Any
 from unittest import mock
 from urllib.parse import quote
 
+from giac import doc_de as doc_de_mod
 from giac.cau_hinh import NEST, NEST_NFP
 from giac.doc_de import LoiDe, de_xuat_gioi_han, doc_de, ket_qua_nop
+from giac.kiem_dinh import kiem_dinh
 from web.app import tao_server
 
 
@@ -60,7 +63,7 @@ class TestDocDe(unittest.TestCase):
             rap("THAN", "S", 2), rap("THAN", "M"), rap("TAY", "M"), rap("CO", "S", 1, [[0, 0], [60, 80], [60, 0], [0, 60]]),
             rap("CO", "M")]})
         self.assertEqual(de.thieu, {"S": ["TAY"]})
-        self.assertEqual(de.canh_bao, ("Chi tiết THAN có số lượng khác nhau giữa các cỡ: S 2, M 1",
+        self.assertEqual(de.canh_bao, ("Chi tiết THAN có số lượng khác nhau giữa các cỡ (S: 2, M: 1)",
                                        "Chi tiết CO cỡ S có đường biên tự cắt"))
         self.assertEqual(doc_de(de_mau()).canh_bao, ())
 
@@ -99,6 +102,49 @@ class TestDocDe(unittest.TestCase):
         self.assertEqual(de_xuat_gioi_han(doc_de(d), bo=2)["lop_toi_da"], 100)
         with self.assertRaisesRegex(LoiDe, "ngắn hơn chi tiết THAN cỡ M"):
             de_xuat_gioi_han(de, dai=300.0)
+
+
+class TestCoSo(unittest.TestCase):
+    """Cỡ đánh theo số và dải cỡ rộng: 26, 28, ..., 40 hoặc số nguyên thay vì chữ trong file đề."""
+
+    @staticmethod
+    def de_so() -> dict[str, Any]:
+        """Như `de_mau` nhưng cỡ S, M, XL là 8, 10, 12; trong pieces ghi bằng số nguyên."""
+        so, de = {"S": 8, "M": 10, "XL": 12}, de_mau()
+        return {**de, "order": {str(so[co]): n for co, n in de["order"].items()},
+                "pieces": [{**p, "size": so[p["size"]]} for p in de["pieces"]]}
+
+    def test_xep_theo_gia_tri_so(self) -> None:
+        """10 đứng sau 8 (so chữ thì đứng trước), cỡ đặt 0 cái vẫn có tên trong danh sách."""
+        de = doc_de(self.de_so())
+        self.assertEqual((list(de.don_hang), list(de.thu_tu_co)), (["8", "10"], ["8", "10", "12"]))
+        chu = doc_de(de_mau())
+        self.assertEqual([[c.hinh for c in de.rap[a]] for a in ("8", "10")], [[c.hinh for c in chu.rap[b]] for b in "SM"])
+
+    def test_file_ket_qua_giu_kieu_cua_file_de(self) -> None:
+        """Đề ghi cỡ bằng số thì file nộp cũng ghi số, để máy chấm so khớp được; đề ghi chữ thì giữ chữ."""
+        for de, mong in ((self.de_so(), 8), (de_mau(), "S")):
+            doc = doc_de(de)
+            co = next(iter(doc.don_hang))
+            ct = [(co, c.ten, 0.0, c.hinh) for c in doc.rap[co] for _ in range(c.so_luong)]
+            nop = ket_qua_nop(doc.rap, "moi_bo", [(1, 1, ct)], doc.ten_goc)
+            self.assertEqual({(type(p["size"]), p["size"]) for p in nop["placements"]}, {(type(mong), mong)})
+            self.assertEqual({p["piece_id"] for p in nop["placements"]}, {"THAN", "TAY-DX"})
+
+    def test_moi_cach_ghi_co(self) -> None:
+        """Khóa của order luôn là chuỗi, còn size và id trong pieces là gì cũng được: đọc khớp, và file nộp ghi lại y nguyên."""
+        o = [[0, 0], [60, 0], [60, 80]]
+        for khoa, size, ma in (("28.0", 28.0, "A"), ("28", 28.0, 1), ("7.5", 7.5, "1"), ("08", "08", 2.0), ("32/30", " 32/30 ", "A"),
+                               ("28.0", 28, "1.0"), ("XL", "XL", "A")):
+            with self.subTest(khoa=khoa, size=size, ma=ma):
+                de = doc_de({"W": 100, "order": {khoa: 3, "S": 0}, "pieces": [
+                    {"id": ma, "size": size, "quantity": 1, "vertices": o}, {"id": 1, "size": "S", "quantity": 1, "vertices": o}]})
+                co, (c,) = next(iter(de.rap.items()))
+                nop = ket_qua_nop(de.rap, "moi_bo", [(3, 1, [(co, c.ten, 0.0, c.hinh)])], de.ten_goc)
+                p = nop["placements"][0]
+                self.assertEqual((type(p["size"]), p["size"], type(p["piece_id"]), p["piece_id"]), (type(size), size, type(ma), ma))
+                kd = kiem_dinh(de, nop, "moi_bo")
+                self.assertTrue(kd["dat"], kd["loi"])
 
 
 class TestApiDe(unittest.TestCase):
@@ -154,13 +200,14 @@ class TestApiDe(unittest.TestCase):
         self.assertEqual(kq["so_manh_mot_bo"], {"S": 3, "M": 3})
         self.assertEqual(kq["gioi_han"]["ao_toi_da"], {"gia_tri": 4, "de_xuat": False})
         self.assertTrue(kq["gioi_han"]["lop_toi_da"]["de_xuat"])
+        ma, kq = self.goi("/api/de", {"de": de_mau(), "ao_toi_da": 200})  # lớn hơn mức bộ giác làm được vẫn phải nhận
+        self.assertEqual((ma, kq["gioi_han"]["ao_toi_da"]), (200, {"gia_tri": 200, "de_xuat": False}))
 
     def test_yeu_cau_sai_tra_400(self) -> None:
         for them, loi in (
             ({"huong": "xoay_90"}, "Chiều hướng giác"),
             ({"lop_toi_da": 0}, "Số lớp tối đa"),
             ({"lop_toi_da": 2.5}, "Số lớp tối đa"),
-            ({"ao_toi_da": 51}, "không được quá 50"),
             ({"dai_toi_da": 100}, "ngắn hơn chi tiết"),
             ({"huong": "moi_bo", "goc_chi_tiet": {"THAN": [0]}}, "Tự do"),
             ({"huong": "tu_do", "goc_chi_tiet": {"THAN": [90]}}, "0° hoặc 180°"),
@@ -173,23 +220,25 @@ class TestApiDe(unittest.TestCase):
 
     @unittest.skipUnless(NEST.exists() and NEST_NFP.exists(), "chưa biên dịch lõi")
     def test_ban_ngan_thi_tu_bot_so_bo(self) -> None:
-        """Sơ đồ đầu không vừa bàn: tự bớt số bộ, và báo đúng số bộ đã dùng."""
+        """Sơ đồ đầu không vừa bàn: tự bớt số bộ, và báo đúng số bộ đã dùng. Bộ tối ưu dần và vòng lặp cũ đều vậy."""
+        from giac.danh_doi import toi_uu_dan
         from giac.vong_lap import KhongXepVua, toi_uu
-        da_thu: list[int] = []
+        for dan, ten, that in ((True, "toi_uu_dan", toi_uu_dan), (False, "toi_uu", toi_uu)):
+            da_thu: list[int] = []
 
-        def gia(rap, cfg, uu_tien, **kw):
-            da_thu.append(cfg.ao_toi_da)
-            if cfg.ao_toi_da > 3:
-                raise KhongXepVua("dài quá")
-            return toi_uu(rap, cfg, uu_tien, **kw)
+            def gia(rap, cfg, *a, **kw):
+                da_thu.append(cfg.ao_toi_da)
+                if cfg.ao_toi_da > 3:
+                    raise KhongXepVua("dài quá")
+                return that(rap, cfg, *a, **kw)
 
-        with mock.patch("web.app.toi_uu", gia):
-            ma, kq = self.goi("/api/plan", {"de": de_mau(), "giay_moi_so_do": 0.5, "so_lan_giac": 6})
-        self.assertEqual(ma, 200, kq)
-        self.assertGreater(da_thu[0], 3)
-        self.assertEqual(kq["de"]["gioi_han"]["ao_toi_da"], {"gia_tri": da_thu[-1], "de_xuat": True})
-        # Ít bộ hơn thì phải nhiều lớp hơn, nếu không sức chứa thấp hơn đơn hàng
-        self.assertGreaterEqual(kq["de"]["gioi_han"]["lop_toi_da"]["gia_tri"] * da_thu[-1], sum(de_mau()["order"].values()))
+            with self.subTest(bo_toi_uu=ten), mock.patch("web.app.TOI_UU_DAN", dan), mock.patch(f"web.app.{ten}", gia):
+                ma, kq = self.goi("/api/plan", {"de": de_mau(), "giay_moi_so_do": 0.5, "so_lan_giac": 6})
+                self.assertEqual(ma, 200, kq)
+                self.assertGreater(da_thu[0], 3)
+                self.assertEqual(kq["de"]["gioi_han"]["ao_toi_da"], {"gia_tri": da_thu[-1], "de_xuat": True})
+                # Ít bộ hơn thì phải nhiều lớp hơn, nếu không sức chứa thấp hơn đơn hàng
+                self.assertGreaterEqual(kq["de"]["gioi_han"]["lop_toi_da"]["gia_tri"] * da_thu[-1], sum(de_mau()["order"].values()))
 
     @unittest.skipUnless(NEST_NFP.exists(), "chưa biên dịch lõi")
     def test_ban_vua_khit_mot_bo_van_ra_ke_hoach(self) -> None:
@@ -218,8 +267,10 @@ class TestApiDe(unittest.TestCase):
 
     def test_het_luot_giac_van_ra_ke_hoach(self) -> None:
         """Hết lượt mà các sơ đồ đã giác không ghép đúng đơn, hoặc bộ chọn hết giờ: thêm sơ đồ một bộ cho từng cỡ."""
-        for gia in ({"return_value": (None, {}, False)}, {"side_effect": TimeoutError("hết giờ")}):
-            with self.subTest(gia=gia), mock.patch("web.app.toi_uu", **gia):
+        for gia, dan in (({"return_value": (None, {}, False)}, True), ({"return_value": (None, {}, False)}, False),
+                         ({"side_effect": TimeoutError("hết giờ")}, False)):
+            with self.subTest(gia=gia, dan=dan), mock.patch("web.app.TOI_UU_DAN", dan), \
+                    mock.patch("web.app.toi_uu_dan" if dan else "web.app.toi_uu", **gia):
                 ma, kq = self.goi("/api/plan", {"de": de_mau(), "ten_file": "x.json", "huong": "tu_do", "giay_moi_so_do": 0.3})
                 self.assertEqual(ma, 200, kq)
                 self.assertTrue(kq["erp"]["hop_le"], kq["erp"]["loi"])
@@ -271,6 +322,22 @@ class TestApiDe(unittest.TestCase):
                 goi["vi_tri"][0].pop()
                 self.assertEqual(self.goi("/api/export-de", goi)[0], 400)
         self.assertEqual(self.goi("/api/export-de", {"session_id": "khong-co"})[0], 404)
+
+    @unittest.skipUnless(NEST_NFP.exists(), "chưa biên dịch lõi")
+    def test_co_so_nguyen_tu_dau_toi_cuoi(self) -> None:
+        """File đề ghi cỡ bằng số nguyên: đọc, giác, xuất file nộp rồi tự chấm lại đều chạy, thứ tự cỡ đúng ở mọi bước."""
+        de = TestCoSo.de_so()
+        ma, tt = self.goi("/api/de", {"de": de})
+        self.assertEqual((ma, tt["thu_tu_co"]), (200, ["8", "10", "12"]), tt)
+        ma, kq = self.goi("/api/plan", {"de": de, "ten_file": "so.json", "huong": "moi_bo", "giay_moi_so_do": 0.4, "so_lan_giac": 4})
+        self.assertEqual(ma, 200, kq)
+        self.assertEqual([c for c in kq["so_do"][0]["ty_le"]], ["8", "10"])
+        ma, nop = self.goi("/api/export-de", {"session_id": kq["session_id"], "vi_tri": [
+            [{k: c[k] for k in ("ma", "goc", "tx", "ty")} for c in sd["chi_tiet"]] for sd in kq["so_do"]]})
+        self.assertEqual(ma, 200, nop)
+        self.assertEqual({type(p["size"]) for p in nop["placements"]}, {int})
+        ma, kd = self.goi("/api/kiem-dinh", {"de": de, "kq": nop, "huong": "moi_bo"})
+        self.assertEqual((ma, kd["dat"]), (200, True), kd)
 
     def test_bo_lech_chieu_thi_khong_xuat(self) -> None:
         rap = doc_de(de_mau()).rap
@@ -410,6 +477,11 @@ class TestApiDe(unittest.TestCase):
                         self.assertLessEqual(sd["dai_mm"], 1500)
                 self.assertEqual(dict(cat), {"S": 12, "M": 7})
                 self.assertEqual(kq["ten_rap"], "mau.json")
+
+
+def load_tests(loader, tests, _):
+    tests.addTests(doctest.DocTestSuite(doc_de_mod))
+    return tests
 
 
 if __name__ == "__main__":

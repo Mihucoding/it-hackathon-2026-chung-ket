@@ -126,7 +126,7 @@ code {
 .num,
 .kpi-value,
 .meta-items strong,
-.zoom-label,
+.nut-goc-chu,
 .selected-info,
 .metric-chip-val,
 .cnc-compare,
@@ -705,6 +705,16 @@ input[type="file"]::file-selector-button:hover {
   text-align: right;
 }
 
+.field.hang.huong {
+  grid-template-columns: auto minmax(0, 1fr);
+  margin-top: 10px;
+}
+
+.field.hang.huong .hint {
+  grid-column: 1 / -1;
+  margin-top: 4px;
+}
+
 /* Số do người dùng tự nhập: khác hẳn số phần mềm đề xuất */
 .field.hang input[data-tu-nhap="1"]:not(:placeholder-shown) {
   border-color: var(--primary);
@@ -715,6 +725,18 @@ input[type="file"]::file-selector-button:hover {
 .gon .data-table th,
 .gon .data-table td {
   padding: 4px 10px;
+}
+
+#de-tom-tat { /* khoảng 9 cỡ, nhiều hơn thì cuộn để không đẩy ô giới hạn xuống xa */
+  max-height: 306px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+#de-tom-tat th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
 }
 
 .gon .data-table td:not(:first-child),
@@ -1525,22 +1547,6 @@ summary.card-title[data-chu-thich] {
   font-weight: 600;
 }
 
-.pa-hs {
-  margin-left: auto;
-  font-size: 16px;
-  font-weight: 700;
-  line-height: 1.2;
-  color: var(--text);
-}
-
-.pa-nhan {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  align-items: center;
-  width: 100%;
-}
-
 .kq-de #phuong-an-card {
   padding: 0;
   border: 0;
@@ -1556,6 +1562,12 @@ summary.card-title[data-chu-thich] {
 .kq-de .phuong-an-ds {
   gap: 6px;
   grid-template-columns: repeat(auto-fit, minmax(min(198px, 100%), 1fr));
+}
+
+@container (min-width: 820px) {
+  .kq-de .phuong-an-ds:has(> :nth-child(5)) { /* mở thêm một cách cắt thành thẻ thứ năm: vẫn chung một hàng để khỏi lấn sơ đồ */
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  }
 }
 
 @container (min-width: 410px) and (max-width: 819px) {
@@ -1577,18 +1589,12 @@ summary.card-title[data-chu-thich] {
   border-color: var(--primary);
 }
 
-.pa-dau,
-.pa-phu {
+.pa-dau {
   width: 100%;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 2px 6px;
-}
-
-.pa-phu,
-.pa-nhan {
-  justify-content: space-between;
 }
 
 .kq-de .phuong-an .badge {
@@ -1782,7 +1788,7 @@ summary.card-title[data-chu-thich] {
   padding-right: 4px;
 }
 
-.rot-input {
+.rot-input-wrap .rot-input { /* hai lớp để thắng quy tắc chung cho ô số, nếu không ô này rộng gấp bốn */
   width: 48px;
   border: 0 !important;
   box-shadow: none !important;
@@ -1832,15 +1838,6 @@ summary.card-title[data-chu-thich] {
   margin: 0 2px;
 }
 
-.zoom-label {
-  font-family: var(--font-mono);
-  font-size: 13px;
-  font-weight: 600;
-  min-width: 44px;
-  text-align: center;
-  color: var(--text-secondary);
-}
-
 .marker-meta {
   display: flex;
   align-items: center;
@@ -1863,23 +1860,28 @@ summary.card-title[data-chu-thich] {
 
 /* Interactive CAD drafting-board viewport */
 /* Báo kết quả sửa tay: nổi trên sơ đồ, không chiếm chỗ và không chặn chuột */
-.bao-noi {
+.bao-noi { /* cao 0 nên không đẩy sơ đồ; bên trong là hàng nút hai góc và lời báo ở giữa */
   position: relative;
   height: 0;
   z-index: 5;
   pointer-events: none;
+  container-type: inline-size; /* bề rộng khung sơ đồ quyết định hàng nút xếp ra sao, ở mọi tab và cả khi toàn màn hình */
+}
+
+.bao-noi-hang {
+  position: absolute;
+  inset: 8px 8px auto;
+  display: grid;
+  grid-template: "trai bao phai" auto / auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 6px 10px;
 }
 
 .bao-noi-cot {
-  position: absolute;
-  top: 8px;
-  left: 50%;
+  grid-area: bao;
   display: grid;
   justify-items: center;
   gap: 6px;
-  width: max-content;
-  max-width: calc(100% - 500px); /* chừa hai nút khung nhìn ở góc phải */
-  transform: translateX(-50%);
 }
 
 .bao-noi .alert {
@@ -1895,11 +1897,25 @@ summary.card-title[data-chu-thich] {
   pointer-events: auto;
 }
 
-@container (max-width: 980px) {
-  .bao-noi-cot {
-    top: 46px;
-    max-width: calc(100% - 24px);
+@container (max-width: 1100px) { /* giữa hai nhóm nút không đủ chỗ cho lời báo */
+  .bao-noi-hang {
+    grid-template: "trai phai" auto "bao bao" auto / auto auto;
+    justify-content: space-between;
   }
+}
+
+@container (max-width: 700px) {
+  .nut-goc-hinh .nut-goc:has(svg) span { /* còn biểu tượng; trình đọc màn hình vẫn đọc được tên */
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+@container (max-width: 400px) {
+  .nut-goc-trai { flex-direction: column; align-items: start; }
 }
 
 .svg-viewport {
@@ -1983,14 +1999,61 @@ summary.card-title[data-chu-thich] {
 .svg-viewport.canvas-light .cho-chay-hinh { stroke: var(--primary); fill: var(--primary-soft); }
 .svg-viewport.canvas-light .btn-welcome-ghost { background: var(--surface); border-color: var(--border-strong); color: var(--text-secondary); }
 
-/* Hai nút khung nhìn ở góc trên bên phải của hình; .bao-noi cao 0 nên không đẩy sơ đồ */
+/* Góc trái: lịch sử sửa tay và thu phóng. Góc phải: vừa khung và toàn màn hình */
 .nut-goc-hinh {
-  position: absolute;
-  top: 8px;
-  right: 8px;
+  grid-area: phai;
   display: flex;
   gap: 6px;
   pointer-events: auto;
+}
+
+.nut-goc-trai {
+  grid-area: trai;
+}
+
+.nut-goc-nhom {
+  display: flex;
+  border: 1px solid rgba(148, 163, 184, 0.42);
+  border-radius: 7px;
+  background: rgba(15, 23, 42, 0.82);
+  overflow: hidden;
+}
+
+.nut-goc-nhom .nut-goc {
+  min-height: 28px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.nut-goc-nhom .nut-goc:focus-visible {
+  outline-offset: -2px;
+}
+
+.nut-goc-chu {
+  display: grid;
+  place-items: center;
+  min-width: 52px;
+  padding: 0 6px;
+  border-inline: 1px solid rgba(148, 163, 184, 0.3);
+  color: #cbd5e1;
+  font: 600 12.5px/1 var(--font-mono);
+  white-space: nowrap;
+}
+
+/* Nhắc một lần cho người mới: chưa bấm mảnh nào thì các nút xoay, khóa còn mờ. Hàng này hết chỗ thì tự ẩn */
+.goi-y-bam {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--primary);
+  font-weight: 600;
+}
+
+@media (max-width: 1420px) {
+  .goi-y-bam { display: none; }
 }
 
 .nut-goc {
@@ -2008,7 +2071,12 @@ summary.card-title[data-chu-thich] {
   transition: background var(--transition), border-color var(--transition);
 }
 
-.nut-goc:hover {
+.nut-goc:disabled {
+  color: #7c8ba1;
+  cursor: default;
+}
+
+.nut-goc:hover:not(:disabled) {
   background: #0f766e;
   border-color: #5eead4;
 }
@@ -2018,20 +2086,27 @@ summary.card-title[data-chu-thich] {
   outline-offset: 2px;
 }
 
-.workspace-card:has(.svg-viewport.canvas-light) .nut-goc {
+.workspace-card:has(.svg-viewport.canvas-light) :is(.nut-goc-hinh > .nut-goc, .nut-goc-nhom) {
   background: rgba(255, 255, 255, 0.94);
   border-color: var(--border-strong);
+}
+
+.workspace-card:has(.svg-viewport.canvas-light) :is(.nut-goc, .nut-goc-chu) {
   color: var(--text-secondary);
 }
 
-.workspace-card:has(.svg-viewport.canvas-light) .nut-goc:hover {
+.workspace-card:has(.svg-viewport.canvas-light) .nut-goc:disabled {
+  color: #94a3b8;
+}
+
+.workspace-card:has(.svg-viewport.canvas-light) .nut-goc:hover:not(:disabled) {
   background: var(--primary-soft);
   border-color: var(--primary);
   color: var(--primary);
 }
 
-.workspace-card:has(#svg-empty:not(.hidden)) #btn-zoom-fit {
-  display: none; /* chưa có hình thì không có gì để đưa về vừa khung */
+.workspace-card:has(#svg-empty:not(.hidden)) :is(#btn-zoom-fit, .nut-goc-trai) {
+  display: none; /* chưa có hình thì không có gì để hoàn tác, thu phóng hay đưa về vừa khung */
 }
 
 .trang-thai-so-do {
@@ -2138,13 +2213,13 @@ summary.card-title[data-chu-thich] {
 .intro-hinh .c2 { fill: #f47230; }
 .intro-hinh .c3 { fill: #00b894; }
 .intro-hinh .c4 { fill: #f2a600; }
-.intro-hinh :is(.net, .cung, .tay, .dau-net, .bac) { fill: none; stroke: #94a3b8; stroke-width: 2; }
+.intro-hinh :is(.net, .cung, .tay, .bac) { fill: none; stroke: #94a3b8; stroke-width: 2; }
 .intro-hinh .bac { stroke: #5eead4; stroke-width: 3; }
 .intro-hinh :is(.tay, .cung) { stroke: #fdba74; stroke-dasharray: 5 4; }
 .intro-hinh .tay-nut { fill: #ffffff; stroke: #f97316; stroke-width: 3; }
 .intro-hinh .loi { fill: #dc2626; }
-.intro-hinh .dau { fill: #047857; }
-.intro-hinh .dau-net { stroke: #ffffff; stroke-width: 4; }
+.intro-hinh .cot { fill: #64748b; }
+.intro-hinh .khoanh { fill: none; stroke: #f87171; stroke-width: 2.5; }
 .intro-hinh .bong { fill: #334155; }
 .intro-hinh .bong-2 { fill: #0f766e; }
 .intro-hinh text { fill: #f1f5f9; font: 600 13px var(--font-sans); }
@@ -2641,19 +2716,31 @@ summary.card-title[data-chu-thich] {
   line-height: 1.2;
 }
 
-/* Tỷ lệ dài cần cả hàng, tránh ép hàng chục cỡ vào một nút hẹp. */
+/* Đơn nhiều cỡ: dãy sơ đồ xuống hàng riêng, cao nhất hai hàng rồi cuộn; tỷ lệ dài thì cắt bớt, đọc đủ ở chú thích */
 .kq-de .marker-header .marker-tabs:has(.nhieu-co) {
   order: 3;
   flex-basis: 100%;
 }
 
+.kq-de .marker-tabs:has(.nhieu-co, .marker-tab:nth-child(15)) {
+  max-height: 92px;
+  padding: 5px 5px 0 0; /* chỗ cho dấu lỗi nhô ra ở góc tab */
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
 .kq-de .marker-tabs .nhieu-co {
-  flex-basis: 100%;
+  flex: 1 1 200px;
+  max-width: 330px;
+  flex-flow: column nowrap;
+  gap: 1px;
+}
+
+.nhieu-co .ty-le-so-do {
   max-width: 100%;
-  align-items: flex-start;
-  flex-direction: column;
-  text-align: left;
-  padding-inline: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .kq-de .tab-sub {
@@ -2690,10 +2777,6 @@ summary.card-title[data-chu-thich] {
 
 .kq-de .toolbar-group {
   gap: 4px;
-}
-
-.kq-de .sua-so-do {
-  flex-basis: 100%;
 }
 
 .kq-de .workspace-card .btn {
@@ -2763,6 +2846,12 @@ summary.card-title[data-chu-thich] {
   .kq-de .toolbar .export-btn {
     padding-inline: 3px;
   }
+}
+
+@container (min-width: 900px) and (max-width: 1050px) { /* màn 1366: hàng sửa tay vừa đúng một dòng */
+  .kq-de .sua-so-do { gap: 3px; }
+  .kq-de .sua-so-do > .sep { display: none; }
+  .kq-de .workspace-card .sua-so-do .btn { padding-inline: 4px; font-size: 12.5px; }
 }
 
 @container (min-width: 820px) and (max-width: 899px) {

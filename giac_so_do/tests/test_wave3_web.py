@@ -362,6 +362,13 @@ class TestGiaoDien(unittest.TestCase):
         gia_tri = set(re.findall(r'<option value="(\w+)"', chon[:chon.index("</select>")]))
         self.assertLessEqual({"bon_chieu", "tu_do", *CHE_DO_CANH_SOI}, gia_tri)
 
+    def test_xoa_trong_o_thoi_gian_thi_ve_mac_dinh(self) -> None:
+        """Ô số giây, số lượt để trống thì trang gửi đúng số mặc định ghi ở ô đó, và chú thích nói đúng số lượt ấy."""
+        for ma_id in ("de-giay", "de-lan"):
+            du_phong = re.search(rf'\$\("{ma_id}"\)\.value(?:, 10)?\) \|\| (\d+);', self.js)
+            self.assertEqual(du_phong and du_phong[1], self.cay.id[ma_id]["value"], ma_id)
+        self.assertIn(f"{self.cay.id['de-giay']['value']} giây × {self.cay.id['de-lan']['value']} lượt", self.html)
+
     def test_nut_doi_chu_khong_chua_svg(self) -> None:
         """Nút bị gán textContent mà có <svg> con thì biểu tượng sẽ mất."""
         for ma_id in ("btn-pin-piece", "btn-pareto"):
@@ -386,13 +393,14 @@ class TestGiaoDien(unittest.TestCase):
           setAttribute(k, v) { this[k] = v; }, removeAttribute(k) { delete this[k]; }, scrollIntoView() {}});
         const fmtNum = (v, n) => Number(v).toFixed(n);
         const sd = {dai_mm: 800, chi_tiet: [{ma: "A|M", goc: 0, tx: 0, ty: 0, vertices: [1]}, {ma: "B|M", goc: 0, tx: 5, ty: 0}]};
-        const state = {soDoList: [sd], activeIndex: 0, sessionId: "p1", selectedPieceIdx: 1, markerBusy: false};
+        const state = {soDoList: [sd], activeIndex: 0, sessionId: "p1", selectedPieceIdx: 1, markerBusy: false, sizes: [], thuTuCo: []};
         const activeSoDo = () => state.soDoList[state.activeIndex];
         const renderSVG = () => {}, renderAll = () => {}, updateToolbarButtons = () => {}, loadCncPath = () => {};
         let traLoi;
         let fetch2;
         const fetch = async (url, o) => { if (fetch2) return fetch2(url, o); goiDi.push([url, JSON.parse(o.body), state.markerBusy]); return traLoi; };
         """
+        nen += self.js[self.js.index("  function theoCo("):self.js.index("  function sizeColor(")]  # thứ tự và nhãn cỡ: hàm thuần, dùng khắp nơi
         doan = self.js[self.js.index(dau):self.js.index(cuoi)]
         ra = subprocess.run([JSC, "-e", nen + doan + thu], capture_output=True, text=True, timeout=30)
         self.assertEqual(ra.returncode, 0, ra.stdout + ra.stderr)
@@ -458,7 +466,7 @@ class TestGiaoDien(unittest.TestCase):
         """)
         self.assertEqual(kq[0], [{"S": 30, "M": 40}, "x.json", True, "", 0])
         self.assertEqual(kq[1][:3], [{"S": 35, "M": 0}, "x (đã sửa số bộ).json", False])
-        self.assertIn("S 30 → 35, M 40 → 0", kq[1][3])
+        self.assertIn("S: 30 → 35, M: 40 → 0", kq[1][3])
         self.assertIn("không khớp đơn hàng của đề gốc", kq[1][3])
         self.assertEqual(kq[2], kq[0])
         self.assertEqual(kq[3:5], ["Số bộ cần cắt của cỡ S phải là số nguyên từ 0 trở lên."] * 2)
@@ -508,10 +516,11 @@ class TestGiaoDien(unittest.TestCase):
 
     @unittest.skipUnless(os.path.exists(JSC), "không có JavaScriptCore")
     def test_cac_phuong_an(self) -> None:
-        """Bấm phương án khác thì lấy từ máy chủ một lần, quay lại vẫn còn phần chỉnh tay; nhãn tính theo số đang có."""
+        """Bấm phương án khác thì lấy từ máy chủ một lần, quay lại vẫn còn phần chỉnh tay; tên đặc trưng tính theo số đang có."""
         kq = self._chay_js("  // Đưa một phiên (kết quả vừa chạy", "  async function runPlan", """
         const cl = () => ({toggle(_, an) { this.an = an; }, add() {}});
-        for (const id of ["phuong-an-card", "cnc-status"]) $(id).classList = cl();
+        for (const id of ["phuong-an-card", "cnc-status", "don-chinh"]) $(id).classList = cl();
+        const fmtMoney = (v) => `${v} đ`, escapeHtml = (s) => s, chiSaiGoc = () => false;
         const nut = [0, 1, 2].map(() => ({setAttribute() {}, focus() {}}));
         phanTu["phuong-an-ds"] = {children: nut};
         const lichSuCua = () => {}, baoSuaTay = () => {}, coLuoiSoc = () => false, capNhatPhanTheoLoai = () => {}, baoTrangThai = (...x) => { throw x; };
@@ -520,15 +529,18 @@ class TestGiaoDien(unittest.TestCase):
         const tinhChiTieu = ([sd]) => sd.ct;
         const ct = (hs, vai, ban) => ({hieu_suat_pct: hs, tong_vai_m: vai, so_so_do: 1, so_ban: ban});
         const so_do = (...x) => [{ct: ct(...x), hop_le: true}];
-        const nhan = () => $("phuong-an-ds").innerHTML.split("</button>").slice(0, 3)
-          .map((o) => [...o.matchAll(/badge-\\w+">([^<]+)/g)].map((m) => m[1]).join(","));
+        const nhan = () => $("phuong-an-ds").innerHTML.split("</button>").slice(0, -1)
+          .map((o) => [o.match(/pa-ten">([^<]+)/)[1], ...[...o.matchAll(/badge-\\w+">([^<]+)/g)].map((m) => m[1])].join(" | "));
+        const pa = (khoa, nhan, ...x) => ({...ct(...x), khoa, nhan, dai_nhat_m: 9, lop_nhat: 3});
         (async () => {
           const ra = [];
-          state.phuongAn = {ds: [ct(86, 100, 7), ct(85, 101, 2), ct(84, 102, 7)], dang: 0, goc: "g", kq: {}};
+          state.phuongAn = {ds: [pa("a", ["vai"], 86, 100, 7), pa("b", ["ban", "tien"], 85, 101, 2), pa("c", ["mong"], 84, 102, 7)],
+            dang: 0, goc: "g", kq: {}, gia: {vai_m: 60000, ban: 500000}};
           hienKetQua({session_id: "g", erp: {}, so_do: so_do(86, 100, 7)}); renderPhuongAn(); ra.push(nhan());
           traLoi = {ok: true, json: async () => ({session_id: "p2", erp: {}, so_do: so_do(85, 101, 2)})};
           await chonPhuongAn(1); ra.push([state.sessionId, goiDi.length, goiDi[0][0], goiDi[0][1], state.busy]);
-          state.soDoList[0].ct = ct(86.5, 99.5, 2); renderPhuongAn(); ra.push(nhan(), $("phuong-an-ds").innerHTML.includes("thêm 0.50 m"));
+          state.soDoList[0].ct = ct(86.5, 99.5, 2); renderPhuongAn(); ra.push(nhan(), $("phuong-an-ds").innerHTML.includes('"kem">+0.50 m'));
+          ra.push($("phuong-an-ghi-chu").textContent.includes("thắng cả ba mục tiêu"));
           await chonPhuongAn(0); await chonPhuongAn(1); ra.push([goiDi.length, state.soDoList[0].ct.hieu_suat_pct]);
           state.busy = true; await chonPhuongAn(2); ra.push(state.phuongAn.dang); state.busy = false;
           state.phuongAn = null; renderPhuongAn(); ra.push($("phuong-an-card").classList.an);
@@ -536,8 +548,93 @@ class TestGiaoDien(unittest.TestCase):
         })().catch((e) => print(JSON.stringify(`${e}`)));
         """)
         self.assertEqual(kq, [
-            ["Đang dùng,Hiệu suất cao nhất", "Ít bàn nhất", ""], ["p2", 1, "/api/phuong-an", {"session_id": "g", "so": 1}, False],
-            ["", "Đang dùng,Hiệu suất cao nhất,Ít bàn nhất", ""], True, [1, 86.5], 1, True])
+            ["Hiệu suất cao nhất | Đang dùng", "Ít bàn, rẻ nhất", "Xấp mỏng 3 lớp"],
+            ["p2", 1, "/api/phuong-an", {"session_id": "g", "khoa": "b"}, False],
+            ["Bản khác", "Ít vải, ít bàn, rẻ nhất | Đang dùng", "Xấp mỏng 3 lớp"], True, True,
+            [1, 86.5], 1, True])
+
+    @unittest.skipUnless(os.path.exists(JSC), "không có JavaScriptCore")
+    def test_doi_gia_va_mo_ke_hoach_khac(self) -> None:
+        """Đổi giá thì bản rẻ nhất đổi mà bản đang xem còn nguyên; mở đơn đã chỉnh thì khóa nút xuất file nộp, về đơn gốc thì mở lại."""
+        kq = self._chay_js("  // Đưa một phiên (kết quả vừa chạy", "  async function runPlan", """
+        const cl = () => ({toggle(_, an) { this.an = an; }, add() {}});
+        for (const id of ["phuong-an-card", "cnc-status", "don-chinh"]) $(id).classList = cl();
+        const fmtMoney = (v) => `${v} đ`, escapeHtml = (s) => s, chiSaiGoc = () => false;
+        phanTu["phuong-an-ds"] = {children: [0, 1, 2, 3].map(() => ({setAttribute() {}, focus() {}}))};
+        const lichSuCua = () => {}, baoSuaTay = () => {}, coLuoiSoc = () => false, capNhatPhanTheoLoai = () => {}, baoTrangThai = (...x) => { throw x; };
+        const dangTinh = () => state.busy, choKiemXong = async () => {}, clearTimeout = () => {};
+        const tinhChiTieu = ([sd]) => sd.ct;
+        const ct = (hs, vai, ban) => ({hieu_suat_pct: hs, tong_vai_m: vai, so_so_do: 1, so_ban: ban});
+        const pa = (khoa, nhan, ...x) => ({...ct(...x), khoa, nhan, dai_nhat_m: 9, lop_nhat: 3});
+        const [a, b, c] = [pa("a", ["vai"], 86, 100, 7), pa("b", ["ban", "tien"], 85, 101, 2), pa("c", ["can_bang"], 85.8, 100.2, 5)];
+        const ten = () => $("phuong-an-ds").innerHTML.split("</button>").slice(0, -1).map((o) => o.match(/pa-ten">([^<]+)/)[1]);
+        const mo = (ma, ...x) => ({session_id: ma, erp: {}, so_do: [{ct: ct(...x), hop_le: true}]});
+        (async () => {
+          const ra = [];
+          state.phuongAn = {ds: [a, b], dang: 0, goc: "g", kq: {}, gia: {vai_m: 60000, ban: 500000}};
+          hienKetQua(mo("g", 86, 100, 7)); renderPhuongAn(); ra.push(ten());
+          traLoi = {ok: true, json: async () => mo("pb", 85, 101, 2)};
+          await chonPhuongAn(1);
+          doiGia({vai_m: 60000, ban: 0}, [a, c]);            // máy chủ thấy b không còn đáng giữ, nhưng b đang mở
+          ra.push(ten(), state.phuongAn.dang, state.sessionId, $("btn-xuat-de").disabled);
+          await moKeHoach({...mo("pd", 85.5, 110, 2), phuong_an: pa("d", [], 85.5, 110, 2), don: {S: 9}, don_da_chinh: true}, "Đơn thêm 1 cái", "thêm 1 S");
+          ra.push(ten(), state.sessionId, $("btn-xuat-de").disabled, $("don-chinh").classList.an, $("don-chinh-chu").textContent.includes("S: 9"));
+          await chonPhuongAn(0);
+          ra.push(state.sessionId, $("btn-xuat-de").disabled, $("don-chinh").classList.an, goiDi.length);
+          print(JSON.stringify(ra));
+        })().catch((e) => print(JSON.stringify(`${e}`)));
+        """)
+        self.assertEqual(kq, [
+            ["Hiệu suất cao nhất", "Ít bàn, rẻ nhất"],
+            ["Ít vải, rẻ nhất", "Cân bằng", "Ít bàn nhất"], 2, "pb", False,
+            ["Ít vải, rẻ nhất", "Cân bằng", "Ít bàn nhất", "Đơn thêm 1 cái"], "pd", True, False, True,
+            "g", False, True, 1])
+
+    @unittest.skipUnless(os.path.exists(JSC), "không có JavaScriptCore")
+    def test_phuong_an_khi_thao_tac_dan_xen(self) -> None:
+        """Đổi giá giữa lúc đang mở thẻ, mở lại đơn đã chỉnh, bản còn lỗi, mảnh đã khóa: không mở nhầm, không mất gì."""
+        kq = self._chay_js("  // Đưa một phiên (kết quả vừa chạy", "  async function runPlan", """
+        const cl = () => ({toggle(_, an) { this.an = an; }, add() {}});
+        for (const id of ["phuong-an-card", "cnc-status", "don-chinh"]) $(id).classList = cl();
+        const fmtMoney = (v) => `${v} đ`, escapeHtml = (s) => s, chiSaiGoc = () => false, chuaLuu = (sd) => Boolean(sd.dangDo);
+        phanTu["phuong-an-ds"] = {children: [0, 1, 2, 3, 4].map(() => ({setAttribute() {}, focus() {}}))};
+        const lichSuCua = () => {}, baoSuaTay = () => {}, coLuoiSoc = () => false, capNhatPhanTheoLoai = () => {}, baoTrangThai = (...x) => { throw x; };
+        const dangTinh = () => state.busy, choKiemXong = async () => {}, clearTimeout = () => {};
+        const tinhChiTieu = ([sd]) => sd.ct;
+        const ct = (hs, vai, ban) => ({hieu_suat_pct: hs, tong_vai_m: vai, so_so_do: 1, so_ban: ban});
+        const pa = (khoa, nhan, ...x) => ({...ct(...x), khoa, nhan, dai_nhat_m: 9, lop_nhat: 3});
+        const [a, b, c, e] = [pa("a", ["vai"], 86, 100, 7), pa("b", ["ban"], 85, 101, 2), pa("c", ["mong"], 85.8, 100.2, 5), pa("e", ["tien"], 85.9, 100.1, 6)];
+        const ten = () => $("phuong-an-ds").innerHTML.split("</button>").slice(0, -1).map((o) => o.match(/pa-ten">([^<]+)/)[1]);
+        const mo = (ma, hop_le, ...x) => ({session_id: ma, erp: {}, so_do: [{ct: ct(...x), hop_le}]});
+        const khoa = () => state.phuongAn.ds.map((p) => p.khoa).join("");
+        (async () => {
+          const ra = [];
+          state.phuongAn = {ds: [a, b, c], dang: 0, goc: "g", kq: {}, gia: {vai_m: 60000, ban: 500000}};
+          hienKetQua(mo("g", true, 86, 100, 7)); renderPhuongAn();
+          // Bấm thẻ c (thứ 3), câu trả lời chưa về thì danh sách mới tới: không còn b và c, e chen vào chỗ khác
+          traLoi = {ok: true, json: async () => { doiGia({vai_m: 60000, ban: 0}, [a, e]); return mo("pc", true, 85.8, 100.2, 5); }};
+          await chonPhuongAn(2);
+          ra.push([khoa(), state.phuongAn.ds[state.phuongAn.dang].khoa, state.sessionId, state.phuongAn.kq[1] === undefined]);
+          // Bản đang xem còn lỗi mà số đẹp nhất: không được mang chữ "nhất"; sửa hết lỗi thì được
+          Object.assign(state.soDoList[0], {ct: ct(87, 99, 1), hop_le: false}); renderPhuongAn(); ra.push(ten());
+          state.soDoList[0].hop_le = true; renderPhuongAn(); ra.push(ten());
+          state.soDoList[0].khoa = new Set([3]); // chỉ mới khóa mảnh, chưa dời gì: vẫn phải giữ lại khi đổi giá
+          // Mở đơn đã chỉnh, về đơn gốc, rồi bấm lại thẻ đó: vẫn phải khóa file nộp
+          await moKeHoach({...mo("pd", true, 85.5, 110, 2), phuong_an: pa("d", [], 85.5, 110, 2), don: {S: 9}, don_da_chinh: true}, "Đơn thêm 1 cái", "thêm 1 S");
+          const viTri = state.phuongAn.dang;
+          await chonPhuongAn(0); ra.push([state.sessionId, $("btn-xuat-de").disabled]);
+          await chonPhuongAn(viTri); ra.push([state.sessionId, $("btn-xuat-de").disabled, state.donChinh]);
+          await chonPhuongAn(0);
+          doiGia({vai_m: 1, ban: 1}, [a, b]); ra.push(khoa());
+          // Bản tự chọn mà đứng đầu một mặt thì gọi theo mặt đó, để trên màn hình luôn có đủ ba bản nhất
+          state.phuongAn.ds = [a, {...pa("f", [], 86.5, 99, 9), ten: "Tự chọn, 3 lớp"}, b]; state.phuongAn.kq = {}; state.phuongAn.dang = 0; renderPhuongAn(); ra.push(ten());
+          print(JSON.stringify(ra));
+        })().catch((e) => print(JSON.stringify(`${e}`)));
+        """)
+        self.assertEqual(kq, [
+            ["aec", "c", "pc", True],
+            ["Ít vải, rẻ nhất", "Ít bàn nhất", "Bản khác"], ["Bản khác", "Bản khác", "Ít vải, ít bàn, rẻ nhất"],
+            ["g", False], ["pd", True, {"S": 9}], "abcd", ["Bản khác", "Hiệu suất cao nhất", "Ít bàn, rẻ nhất"]])
 
     @unittest.skipUnless(os.path.exists(JSC), "không có JavaScriptCore")
     def test_ten_co_khong_chen_duoc_thuoc_tinh(self) -> None:
@@ -768,6 +865,30 @@ class TestGiaoDien(unittest.TestCase):
             "chuLonOk": True,
             "chuTiAn": True,
         })
+
+    @unittest.skipUnless(os.path.exists(JSC), "không có JavaScriptCore")
+    def test_vua_khung_khong_bi_nut_goc_che(self) -> None:
+        """Ở mức 100%, nút ở hai góc trên không che tấm vải ở mọi cỡ màn và mọi độ dài sơ đồ, mà hình vẫn to nhất có thể."""
+        sai, gan_du, giu_nguyen = self._chay_js("  // --- Camera thu phóng & kéo nền CAD ---", "  // --- Vẽ & Tương tác kéo thả SVG ---", """
+        const sai = [];
+        let ganDu = 0, giuNguyen = 0;
+        for (const [w, h, goc] of [[995, 300, {w: 268, trai: 370, h: 38}], [1400, 480, {w: 268, trai: 370, h: 38}],
+                                   [1900, 900, {w: 268, trai: 0, h: 38}], [360, 420, {w: 90, trai: 170, h: 70}]]) {
+          for (let dai = 600; dai <= 12000; dai += 150) {
+            const b = tinhKhungVua(dai, 1500, w, h, goc), g = tinhKhungVua(dai, 1500, w, h);
+            const trai = -b.x * b.tyLe, dinh = -b.y * b.tyLe, phai = trai + dai * b.tyLe, day = dinh + 1500 * b.tyLe;
+            const biChe = (phai > w - goc.w + 0.01 || trai < goc.trai - 0.01) && dinh - 18 < goc.h - 0.01;
+            if (biChe || trai < 79.9 || phai > w - 13.9 || dinh < 17.9 || day > h - 17.9) sai.push([w, h, dai]);
+            if (Math.abs(b.w / b.h - w / h) > 1e-9) sai.push(["tỷ lệ", w, h, dai]);
+            if (b.tyLe > g.tyLe * 0.8) ganDu += 1;
+            if (JSON.stringify(b) === JSON.stringify(g)) giuNguyen += 1;
+          }
+        }
+        print(JSON.stringify([sai, ganDu / (4 * 77), giuNguyen > 0]));
+        """)
+        self.assertEqual(sai, [])
+        self.assertGreater(gan_du, 0.95)  # gần như không phải thu nhỏ, chỉ nhích tấm vải đi
+        self.assertTrue(giu_nguyen)
 
     @unittest.skipUnless(os.path.exists(JSC), "không có JavaScriptCore")
     def test_logic_xoay_va_xoay_bo(self) -> None:

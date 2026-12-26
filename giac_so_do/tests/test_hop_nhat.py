@@ -95,6 +95,15 @@ class TestE2EDualEngine(unittest.TestCase):
             self.assertTrue(math.isfinite(sd.dai), che_do)
             self.assertEqual(kiem_so_do(self.rap, sd, cfg), [], che_do)
 
+    def test_nfp_theo_goc_dat_rieng(self) -> None:
+        """Góc 0° hoặc 180° đặt riêng cho vài chi tiết: vẫn dùng lõi mới, và mọi mảnh của chi tiết đó theo đúng góc."""
+        for goc in ({"THAN_SAU": (180.0,)}, {"THAN_SAU": (0.0,), "THAN_TRUOC": (0.0, 180.0)}, {"THAN_SAU": (180.0,), "THAN_TRUOC": (0.0,)}):
+            cfg = CauHinh(che_do_canh_soi="hai_chieu", dong_co="nfp", goc_chi_tiet=goc, **self.base)
+            self.assertTrue(co_the_dung_nfp(cfg), goc)
+            sd = goi_nest_nfp(self.rap, (2, 1), cfg)
+            self.assertEqual((len(sd.vi_tri), kiem_so_do(self.rap, sd, cfg)), (9, []), goc)
+            self.assertEqual({v.goc for v in sd.vi_tri if v.ma.startswith("THAN_SAU")}, set(goc["THAN_SAU"]), goc)
+
     def test_nfp_theo_khe_cua_don(self) -> None:
         """Lõi mới nhận khe của xưởng qua trường `khe`: khe lớn vẫn hợp lệ ở đúng khe đó, quá 20 mm thì về Wave 6."""
         for khe in (0.5, 5.0):

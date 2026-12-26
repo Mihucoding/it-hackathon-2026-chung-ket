@@ -35,7 +35,7 @@ if str(GOC_REPO) not in sys.path:
     sys.path.insert(0, str(GOC_REPO))
 from src.verifier import Shape, shape_distance, verify  # noqa: E402
 
-SO_SIZE_TOI_DA = 12
+SO_SIZE_TOI_DA = 24
 
 # Trường quy tắc của nhánh C2: chỉ gắn vào CauHinh khi dataclass đã có (sau merge)
 TRUONG_QUY_TAC_MOI = ("goc_chi_tiet", "chu_ky_soc_x", "chu_ky_soc_y", "dung_sai_soc", "nhom_canh_soc", "vung_loi_vai")
@@ -171,7 +171,7 @@ def canh_bao_quy_tac_chua_ap_dung(du_lieu: Mapping[str, Any]) -> list[str]:
 def doc_don_erp(du_lieu: Mapping[str, Any], so_size_toi_da: int = SO_SIZE_TOI_DA) -> tuple[CauHinh, str]:
     """Đọc và kiểm định chặt JSON đơn hàng từ hệ thống ERP -> `(CauHinh, uu_tien)`.
 
-    Hỗ trợ 1–12 size trong `don_hang`, toàn bộ tham số bàn cắt/chi phí, 7 quy tắc vải Bước 9
+    Hỗ trợ 1–24 size trong `don_hang`, toàn bộ tham số bàn cắt/chi phí, 7 quy tắc vải Bước 9
     và 4 tùy chọn tăng tốc Bước 10. Cho phép bọc thêm trong khóa `cau_hinh` hoặc truyền phẳng.
     Các quy tắc mới (`TRUONG_QUY_TAC_MOI`) luôn được kiểm định, và gắn vào CauHinh nếu trường đã tồn tại;
     phần chưa gắn được xem ở `canh_bao_quy_tac_chua_ap_dung`.
@@ -181,7 +181,7 @@ def doc_don_erp(du_lieu: Mapping[str, Any], so_size_toi_da: int = SO_SIZE_TOI_DA
     mac_dinh = CauHinh()
     cap_nhat: dict[str, Any] = {}
 
-    # 1. Đơn hàng (1..12 size)
+    # 1. Đơn hàng
     if "don_hang" in gop and gop["don_hang"] is not None:
         raw_don = gop["don_hang"]
         if not isinstance(raw_don, Mapping) or not raw_don:

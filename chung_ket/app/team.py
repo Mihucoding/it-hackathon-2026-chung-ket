@@ -15,7 +15,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from .breed import PENALTY, moves, resize, twins
-from .nest import SO_DO, SO_DO_MODE, Marker, NestJob, SoDoJob, so_do_can
+from .nest import SO_DO, SO_DO_MODE, Marker, NestJob, SoDoJob, nester_available, so_do_can
 from .plan import TABLE
 
 sys.path.append(str(Path(__file__).resolve().parent.parent.parent))
@@ -28,6 +28,7 @@ ROWS = ("--hang", "1", "--hang-lon", "0.12", "--hang-phan", "0.5")  # dựng the
 BLOCKS = ("--hang", "0")  # dựng theo khối: hợp với sơ đồ ngắn
 MIN_RUN = 2.0
 BREED_GAIN = 0.0005  # đoán bớt được ít hơn chừng này phần vải thì khỏi đổi cỡ
+MANY = 5  # trên chừng này cỡ thì số cách ghép tăng quá nhanh, phải lọc bớt trước khi tính
 FOCUS = 4  # số sơ đồ dài giác thử cho kế hoạch tập trung
 FILL = 1.5  # giây mỗi lượt giác chen vào lúc bộ chọn kế hoạch đang tính
 
@@ -45,7 +46,7 @@ class TeamLoop(old.Lap):
         self.margin_w = p.W - 2 * planner.st.margin
         table = lim.table_mm or TABLE
         cd = {"kho_mm": self.margin_w, "dai_ban_mm": table + (0.005 if lim.table_mm else 0), "dau_ban_mm": 0, "max_bo": lim.max_sets or 60,
-              "max_lop": max(p.order.values()), "min_lop": 1, "lop_chan": False, "cat_du": 0, "max_lan_cat": 12, "gia_cat_m": 0,
+              "max_lop": max(p.order.values()), "min_lop": 1, "lop_chan": False, "cat_du": 0, "max_lan_cat": max(12, 2 * len(p.sizes)), "gia_cat_m": 0,
               "ten_co": list(p.sizes)}
         self.drafts: dict[tuple, Marker] = {}  # bản ngắn nhất của từng sơ đồ, kể cả bản còn dài hơn bàn cắt
         self.jobs: set = set()
@@ -64,11 +65,17 @@ class TeamLoop(old.Lap):
     def con(self) -> float:
         return 0.0 if self.pl.stop_event.is_set() else super().con()
 
+    def nhan(self, v, k) -> bool:
+        """Chỉ nhận sơ đồ trong giới hạn số bộ: mô hình có thể đề xuất quá khi chưa có kế hoạch nào để so."""
+        return sum(v) <= self.cd["max_bo"] and super().nhan(v, k)
+
     # ---- gọi lõi ----------------------------------------------------------------------------------------------------
     def nest_one(self, v, giay, phan, seed, tiep=False, flags=None, loose=False):
         p, st = self.pl.p, self.pl.st
         ratio = {s: n for s, n in zip(p.sizes, v) if n}
-        if not so_do_can(p, st, ratio):  # mới ghim góc vài chi tiết: chỉ lõi nester theo được
+        if not so_do_can(p, st, ratio):  # máy chỉ có lõi nester
+            if not nester_available():
+                return None
             return self.nest_new(v, max(0.4, min(giay, self.con())), seed, max(1, int(self.luong * phan)))
         cur = self.drafts.get(v) if tiep else None
         # Bản đang có đã xoay riêng từng chi tiết thì phải ép tiếp ở dạng đó.
@@ -141,9 +148,13 @@ class TeamLoop(old.Lap):
         filler = threading.Thread(target=self._fill, args=(off,), daemon=True)
         if self.pl.fill and self.pl.press and self.luong >= 2:
             filler.start()
-        self._chon_va_ghi()
-        self._chon_cot()
         try:
+            self._chon_va_ghi()
+            if not self.re_nhat() and self.so_do:  # bộ chọn của bản cũ không kịp với đơn rất lớn hoặc hơn chục cỡ
+                first = self.pl.master.choose({v: k["length"] for v, k in self.so_do.items()}, seconds=2)
+                if first:
+                    self._them(list(first.items()))
+            self._chon_cot()
             if 4 * min(self.dai(self.vec(s, 1)) for s in range(self.S)) < self.D and self.cd["max_bo"] > 3:
                 if self.pl.focus:
                     self._tap_trung(FOCUS)
@@ -200,14 +211,16 @@ class TeamLoop(old.Lap):
 
         def mains(need):
             out = {}
-            for p in range(1, max(need) + 1):
+            for p in sorted({n // k for n in need for k in range(1, most + 1)} - {0}):  # giữa hai mốc thì cách phối không đổi
                 v = tuple(n // p for n in need)
                 if 4 <= sum(v) <= most and self._A(v) <= room and v not in out:
                     out[v] = min(n // x for n, x in zip(need, v) if x)  # số lớp nhiều nhất của cách phối này
             return out
 
-        plans = []
-        for v, p in mains(Q).items():
+        plans, first = [], mains(Q)
+        if S.stop > MANY:  # nhiều cỡ: chỉ ghép thêm sơ đồ thứ hai cho những sơ đồ chính đoán là khít nhất
+            first = dict(sorted(first.items(), key=lambda m: cost(*m) + sum((n - m[1] * x) * c for n, x, c in zip(Q, m[0], price)))[:2 * MANY])
+        for v, p in first.items():
             for u, pu in ((v, p), *((tuple(x - (i == j) for i, x in enumerate(v)), p) for j in S if v[j] and sum(v) > 4)):
                 pu = min(n // x for n, x in zip(Q, u) if x)
                 rest = [n - pu * x for n, x in zip(Q, u)]
@@ -245,7 +258,7 @@ class TeamLoop(old.Lap):
         lan[v], gio[v] = n + 1, gio.get(v, 0.0) + giay
         self.da_thu.add(v)
         kind = self.pl.cycle[n % len(self.pl.cycle)]
-        if kind == "nester":
+        if kind == "nester" and nester_available():
             k = self.nest_new(v, giay, 10 + n)
         else:
             flags = {"rows": ROWS, "turn": ROWS, "blocks": BLOCKS}.get(kind)

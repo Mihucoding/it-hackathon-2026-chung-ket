@@ -15,6 +15,7 @@ from typing import Iterator
 
 KHE = 1.001  # khe giữa hai khối nối đuôi (mm)
 VO_CUNG = math.inf
+NHIEU_CO = 11  # quá số cỡ này thì chỉ ghép các nhóm cỡ có số lượng đặt gần nhau
 KeHoach = list[tuple[tuple[int, ...], int]]  # [((số bộ từng cỡ), số lớp)]
 
 
@@ -153,32 +154,36 @@ def chon(F: list[dict[int, float]], Q: list[int], tren: list[int], dai_ban: floa
     F[s] = {n bộ cỡ s: chiều dài}. Mỗi cỡ s được cắt từ Q[s] đến tren[s] bộ. Hết `han` giây thì trả cái tốt nhất đã thấy.
     """
     S = len(Q)
+    if S > NHIEU_CO and Q != sorted(Q):  # nhóm liền nhau nên là các cỡ đặt gần bằng nhau, vì cỡ chung sơ đồ thì chung số lớp
+        tt = sorted(range(S), key=lambda s: Q[s])
+        ra = chon([F[s] for s in tt], [Q[s] for s in tt], [tren[s] for s in tt], dai_ban, max_lop, dau_ban, K, max_bo, min_lop, chan, han)
+        cho = sorted(range(S), key=lambda i: tt[i])
+        return [x and (x[0], [(tuple(bo[i] for i in cho), lop) for bo, lop in x[1]]) for x in ra]
     e, D = dau_ban - KHE, dai_ban + KHE
     het_chung = time.monotonic() + han
     f = [{n: d + KHE for n, d in F[s].items() if d <= dai_ban and n <= min(max_bo, tren[s])} for s in range(S)]
     lop = [len(chia_lop(p, max_lop, min_lop, chan) or ()) for p in range(max(tren) + 1)]
     mlc = max_lop // 2 * 2 if chan else max_lop
-    nhom = sorted(range(1, 1 << S), key=lambda m: (m.bit_count(), m))
     # chia giờ: từng cỡ 25%, nhóm đủ mọi cỡ 40%, các nhóm ở giữa phần còn lại. Quá 5 cỡ thì chỉ dò các nhóm cỡ liền
     # nhau và các cặp, những nhóm khác chỉ ghép từ nhóm nhỏ hơn
     lien = {((1 << n) - 1) << i for n in range(2, S) for i in range(S - n + 1)}
+    # Ghép mọi cách tách nhóm tốn 3^S bước, 16 cỡ mất hơn một phút, nên đơn nhiều cỡ chỉ giữ các nhóm cỡ liền nhau
+    chi_lien = S > NHIEU_CO
+    nhom = sorted({1 << s for s in range(S)} | lien | {(1 << S) - 1} if chi_lien else range(1, 1 << S),
+                  key=lambda m: (m.bit_count(), m))
     do_giua = {m for m in nhom if 1 < m.bit_count() < S and (S <= 5 or m in lien or m.bit_count() == 2)}
     bang: dict[int, list[tuple[float, KeHoach | None]]] = {}
     for m in nhom:
         co = [s for s in range(S) if m >> s & 1]
         tot: list[tuple[float, KeHoach | None]] = [(VO_CUNG, None)] * (K + 1)
-        thap = m & -m
-        a = (m - 1) & m
-        while a:  # ghép hai nhóm rời nhau; `thap` luôn ở phía a để không xét trùng
-            if a & thap:
-                x, y = bang[a], bang[m ^ a]
-                for i in range(1, K):
-                    if x[i][0] >= x[i - 1][0]:  # không bớt vải so với ít lần cắt hơn (kể cả vô cùng)
-                        continue
-                    for j in range(1, K - i + 1):
-                        if y[j][0] < y[j - 1][0] and x[i][0] + y[j][0] < tot[i + j][0]:
-                            tot[i + j] = (x[i][0] + y[j][0], _ghep_nhom(a, x[i][1], m ^ a, y[j][1], co))
-            a = (a - 1) & m
+        for a in _tach(m, chi_lien):  # ghép hai nhóm rời nhau
+            x, y = bang[a], bang[m ^ a]
+            for i in range(1, K):
+                if x[i][0] >= x[i - 1][0]:  # không bớt vải so với ít lần cắt hơn (kể cả vô cùng)
+                    continue
+                for j in range(1, K - i + 1):
+                    if y[j][0] < y[j - 1][0] and x[i][0] + y[j][0] < tot[i + j][0]:
+                        tot[i + j] = (x[i][0] + y[j][0], _ghep_nhom(a, x[i][1], m ^ a, y[j][1], co))
         for k in range(1, K + 1):
             if tot[k - 1][0] <= tot[k][0]:
                 tot[k] = tot[k - 1]
@@ -202,6 +207,23 @@ def chon(F: list[dict[int, float]], Q: list[int], tren: list[int], dai_ban: floa
             pass
         bang[m] = tot
     return [None if v == VO_CUNG else (v, kh) for v, kh in bang[nhom[-1]]]
+
+
+def _tach(m: int, chi_lien: bool) -> Iterator[int]:
+    """Nửa đầu của mỗi cách tách nhóm `m` làm hai; nửa đầu luôn chứa cỡ nhỏ nhất để không xét trùng.
+
+    >>> [f"{a:b}" for a in _tach(0b111, False)], [f"{a:b}" for a in _tach(0b1110, True)]
+    (['101', '11', '1'], ['10', '110'])
+    """
+    thap = m & -m
+    if chi_lien:
+        yield from (m & ((1 << k) - 1) for k in range(thap.bit_length(), m.bit_length()))
+        return
+    a = (m - 1) & m
+    while a:
+        if a & thap:
+            yield a
+        a = (a - 1) & m
 
 
 def _ghep_nhom(a: int, x: KeHoach, b: int, y: KeHoach, co: list[int]) -> KeHoach:

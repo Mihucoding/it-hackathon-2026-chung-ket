@@ -5,14 +5,18 @@ Bên trong chỉ lưu (góc, tx, ty) cho mỗi chi tiết; tọa độ đỉnh l
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import subprocess
+import sys
 import tempfile
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Iterator, Mapping, Sequence
 
 from .cau_hinh import NEST, NEST_NFP, CauHinh
 from .doc_rap import ChiTiet
@@ -167,6 +171,47 @@ def _quy_tac_goc(cfg: CauHinh) -> tuple[list[str], tuple[float, ...] | None, flo
     return co + (["--tilt", repr(t)] if t > 0 else []), goc, t
 
 
+_luong = threading.local()
+
+
+@contextlib.contextmanager
+def dung_duoc(dung: Callable[[], bool]) -> Iterator[None]:
+    """Trong khối này, lượt giác mà luồng đang chạy bị tắt ngay khi `dung()` trả True, coi như không xếp vừa."""
+    cu, _luong.dung = getattr(_luong, "dung", None), dung
+    try:
+        yield
+    finally:
+        _luong.dung = cu
+
+
+def tho_con(so: int) -> ThreadPoolExecutor:
+    """Nhóm luồng con dừng cùng lúc với luồng tạo ra nó (xem `dung_duoc`)."""
+    return ThreadPoolExecutor(so, initializer=setattr, initargs=(_luong, "dung", getattr(_luong, "dung", None)))
+
+
+def _chay_loi(lenh: Sequence[str], cho: float) -> subprocess.CompletedProcess[str]:
+    """Như `subprocess.run`, thêm phần dừng giữa chừng của `dung_duoc`. Quá `cho` giây hay bị dừng thì TimeoutExpired.
+
+    >>> _chay_loi([sys.executable, "-c", "print(5)"], 40).stdout
+    '5\\n'
+    """
+    dung = getattr(_luong, "dung", None)
+    if dung is None:
+        return subprocess.run(lenh, capture_output=True, text=True, timeout=cho)
+    if dung():  # bộ giác thấy lượt vừa bị dừng là không xếp vừa nên gọi lõi khác thay: đừng mở thêm
+        raise subprocess.TimeoutExpired(lenh, 0)
+    han = time.monotonic() + cho
+    with subprocess.Popen(lenh, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as p:
+        while True:
+            try:
+                ra, loi = p.communicate(timeout=0.2)
+                return subprocess.CompletedProcess(lenh, p.returncode, ra, loi)
+            except subprocess.TimeoutExpired:
+                if dung() or time.monotonic() >= han:
+                    p.kill()
+                    raise
+
+
 def goi_nest(de: Mapping[str, Any], co: Sequence[str], cfg: CauHinh, giay: float | None = None,
              khoi_tao: Sequence[Mapping[str, Any]] | None = None) -> list[dict[str, Any]] | None:
     """Chạy nest trên đề `de` với cờ canh sợi `co`; trả danh sách `placements`, None nếu không xếp vừa hoặc quá giờ.
@@ -188,7 +233,7 @@ def goi_nest(de: Mapping[str, Any], co: Sequence[str], cfg: CauHinh, giay: float
             dau.write_text(json.dumps({"placements": list(khoi_tao)}), encoding="utf-8")
             lenh += ["--init", str(dau)]
         try:
-            kq = subprocess.run(lenh, capture_output=True, text=True, timeout=giay + 60)
+            kq = _chay_loi(lenh, giay + 60)
         except subprocess.TimeoutExpired:
             return None
         if kq.returncode not in (0, 3) or not bc.exists():  # mã 3: không xếp vừa, báo cáo vẫn được ghi
@@ -217,6 +262,15 @@ def doc_vi_tri(dat: Sequence[Mapping[str, Any]], rap: Mapping[str, Sequence[ChiT
 DUNG_HAI_CHIEU = ("nghieng_nhe", "bon_chieu")
 
 
+def goc_cua_de(cfg: CauHinh) -> bool:
+    """True nếu không có góc riêng, hoặc góc riêng đúng kiểu của đề: chế độ Tự do, mỗi chi tiết chỉ 0° hoặc 180°.
+
+    >>> [goc_cua_de(CauHinh(che_do_canh_soi=c, goc_chi_tiet={"A": g})) for c, g in (("hai_chieu", (180.0,)), ("hai_chieu", (90.0,)), ("cung_chieu_ao", (0.0,)))]
+    [True, False, False]
+    """
+    return not cfg.goc_chi_tiet or (cfg.che_do_canh_soi == "hai_chieu" and all(set(g) <= {0.0, 180.0} for g in cfg.goc_chi_tiet.values()))
+
+
 def co_the_dung_nfp(cfg: CauHinh, khoi_tao: Sequence[Mapping[str, Any]] | None = None) -> bool:
     """True nếu cấu hình hiện tại có thể giao trực tiếp cho lõi NFP/AVX2 (`nest so-do`)."""
     return (
@@ -224,7 +278,7 @@ def co_the_dung_nfp(cfg: CauHinh, khoi_tao: Sequence[Mapping[str, Any]] | None =
         and khoi_tao is None
         and cfg.che_do_canh_soi in ("hai_chieu", "mot_chieu", "cung_chieu_ao", "tu_do", *DUNG_HAI_CHIEU)
         and (cfg.nghieng_toi_da == 0.0 or cfg.che_do_canh_soi in DUNG_HAI_CHIEU)
-        and not cfg.goc_chi_tiet
+        and goc_cua_de(cfg)
         and not cfg.vung_loi_vai
         and not co_canh_soc(cfg)
         and 0.0 <= cfg.bien_khe <= 20.0  # giới hạn của trường "khe" trong `nest so-do`
@@ -246,10 +300,12 @@ def goi_nest_nfp(rap: Mapping[str, Sequence[ChiTiet]], ty_le: TyLe, cfg: CauHinh
     giay_chay = float(cfg.giay_moi_so_do if giay is None else giay)
     hinh_goc = hinh_theo_ma(rap)
 
-    def manh(ct: ChiTiet, so_luong: int) -> dict[str, Any]:
-        return {"id": ct.ma, "quantity": so_luong, "vertices": [list(p) for p in ct.hinh]}
+    ghim = {ten: int(g[0]) for ten, g in cfg.goc_chi_tiet.items() if len(set(g)) == 1}
 
-    if cfg.che_do_canh_soi in hai_chieu:
+    def manh(ct: ChiTiet, so_luong: int) -> dict[str, Any]:
+        return {"id": ct.ma, "quantity": so_luong, "vertices": [list(p) for p in ct.hinh], **({"goc": ghim[ct.ten]} if ct.ten in ghim else {})}
+
+    if cfg.che_do_canh_soi in hai_chieu and not ghim:
         # Mỗi chi tiết gửi như một "cỡ" riêng của `moi_bo`: nửa số mảnh xuôi, nửa ngược. Lõi có sẵn hướng `manh_180`
         # nhưng thử ngày 25/12 kém hơn cách này (DN04: 78,7 % so với 82,3 %, 3 giây, 8 luồng).
         sizes = [{"size": ct.ma, "sets": n * ct.so_luong, "pieces": [manh(ct, 1)]}
@@ -258,6 +314,8 @@ def goi_nest_nfp(rap: Mapping[str, Sequence[ChiTiet]], ty_le: TyLe, cfg: CauHinh
         sizes = [{"size": s, "sets": n, "pieces": [manh(ct, ct.so_luong) for ct in rap[s]]}
                  for s, n in zip(cfg.sizes, ty_le) if n]
 
+    if ghim:  # chỉ hướng tự do của lõi mới nhận góc riêng
+        huong_nfp = "tu_do"
     don = {"W": float(cfg.kho_vai), "huong": huong_nfp, "khe": float(cfg.bien_khe), "sizes": sizes}
     with tempfile.TemporaryDirectory() as tmp:
         vao, ra = Path(tmp) / "vao.json", Path(tmp) / "ra.json"
@@ -266,7 +324,7 @@ def goi_nest_nfp(rap: Mapping[str, Sequence[ChiTiet]], ty_le: TyLe, cfg: CauHinh
                 "--time", str(giay_chay), "--threads", str(max(1, cfg.luong)),
                 "--seed", str(cfg.seed), "--quiet"]
         try:
-            kq = subprocess.run(lenh, capture_output=True, text=True, timeout=giay_chay + 60)
+            kq = _chay_loi(lenh, giay_chay + 60)
         except subprocess.TimeoutExpired:
             return SoDo(ty_le, math.inf, 0.0, ())
         if kq.returncode != 0 or not ra.exists():
@@ -326,7 +384,7 @@ def _chay_song_song_nfp_wave6(rap: Mapping[str, Sequence[ChiTiet]], ty_le: TyLe,
     else:
         l_nfp = max(1, cfg.luong // 2)
         l_w6 = max(1, cfg.luong - l_nfp)
-        with ThreadPoolExecutor(max_workers=2) as tho:
+        with tho_con(2) as tho:
             f_nfp = tho.submit(goi_nest_nfp, rap, ty_le, replace(cfg, luong=l_nfp), giay_chay)
             f_w6 = tho.submit(_giac_wave6, rap, ty_le, replace(cfg, luong=l_w6), giay_chay)
             kq = [f_nfp.result(), f_w6.result()]

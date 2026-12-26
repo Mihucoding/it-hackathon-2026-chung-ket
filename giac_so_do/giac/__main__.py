@@ -180,7 +180,7 @@ def main(argv: list[str] | None = None) -> int:
     so_do = []
     for i, (r, (lop, ban)) in enumerate(ke_hoach.items(), 1):
         sd = da_giac[r]
-        ten_size = " ".join(f"{n}{s}" for s, n in zip(cfg.sizes, r) if n)
+        ten_size = " ".join(f"{n}×{s}" for s, n in zip(cfg.sizes, r) if n)
         print(f"Sơ đồ {i}: {ten_size} x {lop} lớp, {ban} bàn, {sd.dai / 1000:.3f} m, {sd.hieu_suat:.1%}")
         xuat(sd, rap_cat, cfg, thu_muc / f"so_do_{i}")
         muc_sd: dict[str, object] = {

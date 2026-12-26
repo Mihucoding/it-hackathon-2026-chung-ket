@@ -12,8 +12,10 @@ if [ ! -x .venv/bin/python ]; then
   exit 1
 fi
 
-if [ ! -x ../solver_cpp/bin/nest ] || [ ! -x ../solver_cpp/bin/nest_giac ]; then
-  echo "Chưa có lõi C++ (solver_cpp/bin/nest, nest_giac), đang biên dịch..."
+# Lõi cũ hơn mã nguồn thì phải dựng lại, nếu không web vẫn chạy bằng bản trước khi kéo mã mới về
+if [ ! -x ../solver_cpp/bin/nest ] || [ ! -x ../solver_cpp/bin/nest_giac ] ||
+   [ -n "$(find ../solver_cpp/src ../solver_cpp/build.sh -type f -newer ../solver_cpp/bin/nest)" ]; then
+  echo "Lõi C++ chưa có hoặc cũ hơn mã nguồn, đang biên dịch (khoảng nửa phút)..."
   sh ../solver_cpp/build.sh
 fi
 
