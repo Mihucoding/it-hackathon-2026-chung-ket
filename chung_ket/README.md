@@ -83,5 +83,10 @@ Hiệu suất gộp của 10 đơn BTC nhiều cỡ, 300 giây mỗi đơn, 4 lu
 | Mỗi bộ 1 chiều | 88,21% | 88,18% |
 | Tất cả 1 chiều | 85,64% | 85,82% |
 
-Bảng này đo trước khi sắp lại bảng va chạm (nhanh hơn khoảng 9%, kết quả giống hệt khi cùng khối lượng việc) và trước khi bật kế hoạch tập trung.
-Chưa đo lại 300 giây với bản hiện tại.
+Bảng trên đo trước khi sắp lại bảng va chạm và trước khi bật kế hoạch tập trung.
+
+Sau hai thay đổi đó, 300 giây, 1 hạt giống, trung bình cộng 11 đơn (khác cách tính ở bảng trên), 33/33 lượt đạt:
+tự do 89,38%, mỗi bộ 1 chiều 89,09%, tất cả 1 chiều 86,92%.
+
+Các lần giác của cùng một đơn dùng chung bảng va chạm qua một thư mục tạm, tự xóa khi xong. Ở 60 giây, giờ CPU dành cho dựng bảng
+giảm từ 12–15% xuống khoảng 3%, kết quả giống hệt khi cùng khối lượng việc. Hiệu suất vải chưa tăng rõ: +0,02 ± 0,09 điểm (48 cặp, 60 giây).
