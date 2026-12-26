@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+engine/nester
+engine/nester.exe
+out/
+ket_qua/
+bin/
+# Dữ liệu của BTC, mỗi máy tự tải
+data
+tests/cases/
+.venv/

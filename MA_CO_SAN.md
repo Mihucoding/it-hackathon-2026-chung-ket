@@ -12,7 +12,7 @@ Theo Điều 9.2 Thể lệ. Khai báo công cụ AI ở [AI_USAGE.md](AI_USAGE.
 
 | Phần | Dùng vào đâu | Sửa gì trong giờ thi |
 |---|---|---|
-| `solver_cpp/` | Lõi giác chính `nest`, viết từ Vòng loại | Không sửa file nào. Không mang sang `ml/` và `tools/`, nên `build.sh --ml` không dùng được ở đây |
+| `solver_cpp/` | Lõi giác chính `nest`, viết từ Vòng loại | Sửa 12 file trong `src/`: chế độ tự do theo từng chi tiết, khóa góc và khóa vị trí, bốn bản xếp hàng đầu, dùng hết giờ dư để ép tiếp, sắp lại bảng va chạm cho nhanh hơn. Thêm `README_SO_DO.md`. Không mang sang `ml/` và `tools/`, nên `build.sh --ml` không dùng được ở đây |
 | `solver_cpp_giac/` | Lõi `nest_giac`: góc riêng từng chi tiết, khóa mảnh, nén chặt | `src/main.cpp`: cờ `--allow-touch` cho chi tiết chạm nhau |
 | `giac_so_do/giac/` | Chia đơn thành các sơ đồ, gọi lõi giác, kiểm kết quả, xuất file | `doc_de.py` viết mới (đọc đề, đề xuất giới hạn, file kết quả); `giac.py`, `vong_lap.py`, `erp.py` sửa vài dòng; `ke_hoach.py` thêm phần ghép nhiều phương án |
 | `giac_so_do/web/` | Máy chủ và giao diện web | Sửa `app.py`, `app.js`, `index.html`, `style.css`: nhập đề chung kết, sửa số bộ từng cỡ, khe giữa các chi tiết, xem hình chi tiết đầu vào, so nhiều phương án, giác một sơ đồ theo tỷ lệ, bảng chỉ tiêu, xuất file kết quả, lịch sử sửa tay (hoàn tác, trả về khi không hợp lệ), bố cục mới |
@@ -21,14 +21,18 @@ Theo Điều 9.2 Thể lệ. Khai báo công cụ AI ở [AI_USAGE.md](AI_USAGE.
 | `giac_so_do/{pyproject.toml,uv.lock,.python-version}` | Danh sách thư viện, bản Python | Không sửa |
 | `giac_so_do/GIAY_PHEP.md` | Giấy phép từng thư viện | Sửa vài câu cho khớp phần mã mang sang |
 | `tests/stress/` | Đề khó đội tự sinh để thử lõi giác | Không sửa |
+| `ke_hoach/` (8 file) | Sơ đồ dài cho `chung_ket/app/team.py` | `chay.py`, `doan_dai.py`, `tron_co.py` sửa cho luật chung kết và để dừng đúng giờ; các file còn lại không sửa. Riêng `doan_dai.py`, `doan_dai.json` (mô hình LightGBM đoán chiều dài sơ đồ, học từ sơ đồ do lõi của đội xếp trên rập tự sinh và rập của đề Vòng loại) và phần gọi nó trong `chay.py` lấy từ nhánh `ml-ke-hoach`, commit `aa78911`, lên GitHub lúc 13:36 ngày 25/12/2026 |
+| `src/{ghep_cpp,so_do,song_song,timer}.py` | `ke_hoach/` gọi lõi và kiểm sơ đồ | Không sửa |
 | `src/verifier.py`, `src/__init__.py` | Bộ kiểm hình học, viết riêng với lõi giác | Không sửa |
 
 Đường dẫn giữ nguyên như kho cũ, nên xem được chính xác từng dòng thêm hoặc sửa trong giờ thi (file cũ không mang sang thì lệnh không liệt kê):
 
 ```bash
 git fetch https://github.com/jawy2k7/iu_hackathon claude/kho-cuon
-git diff --diff-filter=AM d39d7cd61c305ce974a7907602c0c42271d5624d HEAD -- giac_so_do solver_cpp solver_cpp_giac src tests
+git diff --diff-filter=AM d39d7cd61c305ce974a7907602c0c42271d5624d HEAD -- giac_so_do solver_cpp solver_cpp_giac ke_hoach src tests
 ```
+
+`chung_ket/` viết mới hoàn toàn trong giờ thi (commit đầu 10:54 ngày 26/12), phát triển ở kho cũ, nhánh `ck/loi-tuki-hop-nhat`, commit `9c3ab93`.
 
 `ml_trees.inc` trong hai lõi C++ là mô hình LightGBM đội huấn luyện cho Vòng loại. Mã huấn luyện ở kho cũ, `solver_cpp/ml/`.
 
@@ -38,6 +42,8 @@ git diff --diff-filter=AM d39d7cd61c305ce974a7907602c0c42271d5624d HEAD -- giac_
 |---|---|---|---|
 | OR-Tools | 9.15.6755 | Apache-2.0 | Chọn kế hoạch cắt (CP-SAT, GLOP) |
 | ezdxf | 1.4.5 | MIT | Đọc và ghi rập DXF |
+| shapely | từ 2.0 | BSD-3-Clause | Bộ kiểm độc lập của `chung_ket/` (`app/check.py`) |
+| pytest, pytest-xdist | từ 8, từ 3 | MIT | Chạy test của `chung_ket/` |
 | numpy | 2.5.5 | BSD-3-Clause | Ước lượng hiệu suất sơ đồ chưa giác (`giac/uoc_tinh.py`); đi kèm hai gói trên |
 
 Các gói kéo theo và giấy phép từng gói: [giac_so_do/GIAY_PHEP.md](giac_so_do/GIAY_PHEP.md). Lõi C++ chỉ dùng thư viện chuẩn và `pthread`. Hai cách tìm kiếm trong lõi C++

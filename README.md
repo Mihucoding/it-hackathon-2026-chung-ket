@@ -74,6 +74,8 @@ giac_so_do/
   scripts/           chay_demo.sh, kiem_giay_phep.py
   tests/             test của giac/ và web/
 solver_cpp/          lõi giác chính (C++), build.sh biên dịch cả hai lõi vào solver_cpp/bin/
+chung_ket/           bộ lập kế hoạch cả đơn chạy từ dòng lệnh, lõi `nester`, bộ kiểm riêng; xem chung_ket/README.md. Web chưa dùng phần này
+ke_hoach/            phần sơ đồ dài và mô hình đoán chiều dài mà chung_ket/ dùng
 solver_cpp_giac/     lõi thứ hai: góc riêng, khóa mảnh, nén chặt
 src/verifier.py      bộ kiểm hình học độc lập
 tests/stress/        đề khó để thử lõi giác
