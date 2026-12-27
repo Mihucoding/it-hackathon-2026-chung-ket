@@ -5,9 +5,18 @@ tính số lớp và số bàn trải, rồi xếp chi tiết lên vải sao cho
 
 ![Kết quả đơn 44720: 8 chỉ tiêu, bốn phương án và hình sơ đồ](tai_lieu/web_so_do.png)
 
-**Mục lục:** [Cài đặt và chạy](#cài-đặt-và-chạy) · [Dùng web](#dùng-web) · [Đối chiếu với đề](#đối-chiếu-với-đề) · [Kết quả đo](#kết-quả-đo) ·
+**Mục lục:** [Thành viên](#thành-viên) · [Cài đặt và chạy](#cài-đặt-và-chạy) · [Dùng web](#dùng-web) · [Đối chiếu với đề](#đối-chiếu-với-đề) · [Kết quả đo](#kết-quả-đo) ·
 [Cách làm](#cách-làm) · [Báo giá và kiểm định](#báo-giá-và-kiểm-định) · [Quyền của người dùng](#phần-tự-động-và-quyền-quyết-định-của-người-dùng) ·
 [Cấu trúc](#cấu-trúc) · [Kiểm thử](#kiểm-thử) · [Nguồn mã](#phần-kế-thừa-và-phần-mới)
+
+## Thành viên
+
+| TT | Họ và tên | MSSV | Trường | Vai trò |
+|---|---|---|---|---|
+| 1 | Hoàng Gia Huy | 2512033622 | Trường Đại học Khoa học Tự nhiên, ĐHQG-HCM | Nhóm trưởng |
+| 2 | Phan Đình Minh Huấn | 25520616 | Trường Đại học Công nghệ Thông tin, ĐHQG-HCM | Thành viên |
+| 3 | Võ Tuấn Kiệt | 2528002255 | Trường Đại học Khoa học Tự nhiên, ĐHQG-HCM | Thành viên |
+| 4 | Phạm Quốc Thịnh | 26521938 | Trường Đại học Công nghệ Thông tin, ĐHQG-HCM | Thành viên |
 
 ## Cài đặt và chạy
 
