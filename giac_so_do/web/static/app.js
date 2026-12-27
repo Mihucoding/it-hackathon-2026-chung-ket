@@ -3864,7 +3864,7 @@
     return { dong, mo(nut, tieuDiem) { nutMo = nut; khung.classList.remove("hidden"); tieuDiem.focus(); } };
   }
 
-  // Khung giới thiệu: tự hiện khi mở trang, vuốt hoặc bấm để lướt từng trang, tắt bằng nút X, Esc hoặc bấm ra ngoài
+  // Khung hướng dẫn: tự hiện khi mở trang, vuốt hoặc bấm để lướt từng trang, tắt bằng nút X, Bỏ qua, Esc hoặc bấm ra ngoài
   function initGioiThieu() {
     const KHOA = "giac-khong-tu-hien-gioi-thieu";
     const hop = $("intro-modal");
@@ -3884,7 +3884,7 @@
       dang = i;
       trang.forEach((t, k) => { t.inert = k !== i; });
       [...cham.children].forEach((c, k) => c.setAttribute("aria-current", String(k === i)));
-      $("btn-intro-lui").disabled = i === 0;
+      $("btn-intro-lui").textContent = i === 0 ? "Bỏ qua" : "Trước";
       $("btn-intro-toi").textContent = i === trang.length - 1 ? "Bắt đầu" : "Tiếp";
     };
     const toi = (i, muot = true) => {
@@ -3904,7 +3904,7 @@
       const nut = ev.target.closest("[data-trang]");
       if (nut) toi(Number(nut.dataset.trang));
     });
-    $("btn-intro-lui").addEventListener("click", () => toi(dang - 1));
+    $("btn-intro-lui").addEventListener("click", () => (dang === 0 ? khung.dong() : toi(dang - 1)));
     $("btn-intro-toi").addEventListener("click", () => (dang === trang.length - 1 ? khung.dong() : toi(dang + 1)));
     document.addEventListener("keydown", (ev) => { // bấm chỗ trống trong khung làm mất tiêu điểm, phím vẫn phải ăn
       if (hop.classList.contains("hidden") || (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight")) return;
@@ -3942,6 +3942,7 @@
     khongHien.checked = daTat();
     khongHien.addEventListener("change", () => luu(khongHien.checked));
     const mo = (nut) => {
+      $("intro-tro-ly").classList.toggle("hidden", !document.body.dataset.troLy);
       $("intro-chat-status").textContent = "";
       khung.mo(nut, $("btn-intro-toi"));
       toi(0, false);

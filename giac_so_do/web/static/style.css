@@ -2225,6 +2225,17 @@ summary.card-title[data-chu-thich] {
 .intro-hinh text { fill: #f1f5f9; font: 600 13px var(--font-sans); }
 .intro-hinh .mo { fill: #94a3b8; font-weight: 400; }
 
+/* Trang đầu: hình thu nhỏ của chính trang này, mốc số cùng màu với số của danh sách bước */
+.intro-hinh .man { fill: #dbe3ec; }
+.intro-hinh .thanh { fill: #0f172a; }
+.intro-hinh .ban { fill: #1e293b; }
+.intro-hinh .nut-gia { fill: var(--primary); }
+.intro-hinh :is(.chu-gia, .so-gia) { fill: none; stroke: #cbd5e1; stroke-width: 3; }
+.intro-hinh .so-gia { stroke: #5eaaa3; }
+.intro-hinh .chon { fill: none; stroke: var(--primary); stroke-width: 2; }
+.intro-hinh .moc circle { fill: #c2410c; stroke: #ffffff; stroke-width: 2; }
+.intro-hinh .moc-so text { fill: #ffffff; font-weight: 700; font-size: 12px; text-anchor: middle; }
+
 .intro-chu {
   padding: 26px 28px 20px;
   font-size: 14px;
@@ -2252,6 +2263,43 @@ summary.card-title[data-chu-thich] {
 
 .intro-chu li + li {
   margin-top: 6px;
+}
+
+.intro-chu b {
+  font-weight: 700;
+  color: var(--text);
+}
+
+.intro-chu .intro-buoc {
+  counter-reset: buoc;
+  padding-left: 0;
+  list-style: none;
+}
+
+.intro-buoc li {
+  position: relative;
+  padding-left: 32px;
+  counter-increment: buoc;
+}
+
+.intro-buoc li + li {
+  margin-top: 9px;
+}
+
+.intro-buoc li::before {
+  content: counter(buoc);
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  background: #c2410c;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 21px;
+  text-align: center;
 }
 
 .intro-chan {
@@ -2335,6 +2383,7 @@ summary.card-title[data-chu-thich] {
 @media (max-width: 720px) {
   .intro-trang {
     grid-template-columns: 1fr;
+    align-content: start;
     overflow-y: auto;
   }
 
@@ -2355,6 +2404,14 @@ summary.card-title[data-chu-thich] {
 
   .intro-chan .checkbox-label {
     grid-column: 1 / -1;
+  }
+
+  .intro-nut .btn {
+    min-width: 64px;
+  }
+
+  .intro-cham button {
+    width: 18px;
   }
 }
 

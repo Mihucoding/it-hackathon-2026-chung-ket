@@ -36,9 +36,9 @@
     </nav>
     <div class="topbar-actions">
       <span id="session-badge" class="pill pill-muted">Chưa có kết quả</span>
-      <button type="button" id="btn-open-intro" class="btn btn-sm btn-topbar" data-chu-thich="Xem giới thiệu hệ thống, phím tắt chỉnh tay CAD và thông tin minh bạch Trợ lý Chatbot AI.">
+      <button type="button" id="btn-open-intro" class="btn btn-sm btn-topbar" data-chu-thich="Mở lại hướng dẫn: bốn bước sử dụng, cách chọn phương án, chỉnh tay và phím tắt.">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="12" y1="16" x2="12" y2="12"/><circle cx="12" cy="8" r="0.6" fill="currentColor"/></svg>
-        <span>Giới thiệu</span>
+        <span>Hướng dẫn</span>
       </button>
       <button type="button" id="btn-open-erp" class="btn btn-sm btn-topbar hidden" data-nguon="dxf" data-chu-thich="Dán đơn hàng dạng JSON lấy từ phần mềm quản lý của xưởng để điền nhanh cả form.">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5a2 2 0 0 0 2 2h1M16 3h1a2 2 0 0 1 2 2v5a2 2 0 0 0 2 2 2 2 0 0 0-2 2v5a2 2 0 0 1-2 2h-1"/></svg>
@@ -675,7 +675,7 @@
             <p data-nguon="dxf" class="hidden">Chọn rập DXF, nhập đơn hàng và khổ vải ở cột trái rồi bấm Chạy.</p>
             <div class="cho-chay-nut">
               <button type="button" id="btn-welcome-run" class="btn btn-primary btn-sm" data-nguon="de" disabled data-chu-thich="Chạy chia đơn và giác ngay với đề đang mở ở cột trái.">Chạy ngay đề đang mở</button>
-              <button type="button" id="btn-welcome-guide" class="btn btn-sm btn-welcome-ghost" data-chu-thich="Mở lại phần giới thiệu, hướng dẫn chỉnh tay và phím tắt.">Xem giới thiệu</button>
+              <button type="button" id="btn-welcome-guide" class="btn btn-sm btn-welcome-ghost" data-chu-thich="Mở lại hướng dẫn: bốn bước sử dụng, chỉnh tay và phím tắt.">Xem hướng dẫn</button>
             </div>
           </div>
           <svg id="marker-svg" class="marker-svg hidden" aria-label="Sơ đồ cắt trên khổ vải" xmlns="http://www.w3.org/2000/svg"></svg>
@@ -1103,35 +1103,49 @@
     </div>
   </div>
 
-  <!-- Giới thiệu phần mềm: khung riêng hiện khi mở trang, lướt ngang từng trang, có nút tắt -->
+  <!-- Hướng dẫn nhanh: khung riêng hiện khi mở trang, lướt ngang từng trang, có nút tắt -->
   <div id="intro-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="intro-modal-title">
     <div class="modal-backdrop"></div>
     <div class="modal-dialog modal-intro">
       <div class="modal-head">
-        <h2 id="intro-modal-title">Giới thiệu phần mềm</h2>
-        <button type="button" id="btn-close-intro" class="nut-dong" aria-label="Tắt phần giới thiệu" data-chu-thich="Tắt phần giới thiệu. Phím Esc hoặc bấm ra ngoài khung cũng tắt được.">
+        <h2 id="intro-modal-title">Hướng dẫn nhanh</h2>
+        <button type="button" id="btn-close-intro" class="nut-dong" aria-label="Tắt hướng dẫn" data-chu-thich="Tắt hướng dẫn. Phím Esc hoặc bấm ra ngoài khung cũng tắt được.">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
         </button>
       </div>
 
       <div id="intro-ray" class="intro-ray" tabindex="-1">
-        <section class="intro-trang" aria-label="Trang 1: Từ đơn hàng tới bàn cắt">
+        <section class="intro-trang" aria-label="Trang 1: Bốn bước từ đơn hàng tới bàn cắt">
+          <!-- Hình thu nhỏ của chính trang này: số trên hình là số của bước bên cạnh -->
           <svg class="intro-hinh" viewBox="0 0 320 240" aria-hidden="true">
-            <rect class="vai" x="20" y="46" width="280" height="148" rx="4"/>
-            <path class="c1" d="M28 186V62l44-8 10 132zM204 54h40l6 60-30 12-22-10z"/>
-            <path class="c2" d="M88 54h48l8 42-30 14-24-8zM258 186V122l34-10v74z"/>
-            <path class="c3" d="M92 186l4-62 34-12 20 74zM150 54h46l-6 34-34 16z"/>
-            <path class="c4" d="M158 186l-14-66 44-22 22 88zM254 54h38v48l-34 8zM216 186l-8-48 42-14v62z"/>
-            <path class="net" d="M20 212h280M20 206v12M300 206v12"/>
+            <rect class="man" x="10" y="20" width="300" height="200" rx="7"/>
+            <path class="thanh" d="M10 36v-9a7 7 0 0 1 7-7h286a7 7 0 0 1 7 7v9z"/>
+            <path class="vai" d="M18 43h84v48H18zM18 97h84v64H18zM112 43h190v22H112zM112 71h43v22h-43zM161 71h43v22h-43zM210 71h43v22h-43zM259 71h43v22h-43z"/>
+            <path class="chu-gia" d="M36 52h40M36 63h56M36 73h56M36 82h56M36 107h34M36 120h56M36 133h30M80 133h12M36 146h30M80 146h12M120 50h24M168 50h24M216 50h24M264 50h24M167 78h18M167 86h30M216 78h18M216 86h30M265 78h18M265 86h30M114 104h132"/>
+            <path class="so-gia" d="M120 58h30M168 58h30M216 58h30M264 58h30M118 78h18M118 86h30"/>
+            <path class="nut-gia" d="M21 169h78a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H21a3 3 0 0 1-3-3v-10a3 3 0 0 1 3-3zM258 99h42a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-42a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2z"/>
+            <rect class="ban" x="112" y="114" width="190" height="98" rx="3"/>
+            <g transform="translate(120 121) scale(.6214 .5676) translate(-20 -46)">
+              <rect class="vai" x="20" y="46" width="280" height="148" rx="4"/>
+              <path class="c1" d="M28 186V62l44-8 10 132zM204 54h40l6 60-30 12-22-10z"/>
+              <path class="c2" d="M88 54h48l8 42-30 14-24-8zM258 186V122l34-10v74z"/>
+              <path class="c3" d="M92 186l4-62 34-12 20 74zM150 54h46l-6 34-34 16z"/>
+              <path class="c4" d="M158 186l-14-66 44-22 22 88zM254 54h38v48l-34 8zM216 186l-8-48 42-14v62z"/>
+            </g>
+            <rect class="chon" x="112" y="71" width="43" height="22"/>
+            <g class="moc"><circle cx="19" cy="52" r="10"/><circle cx="19" cy="107" r="10"/><circle cx="19" cy="177" r="10"/><circle cx="302" cy="86" r="10"/></g>
+            <g class="moc-so"><text x="19" y="56">1</text><text x="19" y="111">2</text><text x="19" y="181">3</text><text x="302" y="90">4</text></g>
           </svg>
           <div class="intro-chu">
-            <h3>Từ đơn hàng tới bàn cắt</h3>
-            <p>Phần mềm phối cỡ, tính số lớp và số bàn, xếp từng sơ đồ rồi tự kiểm lại. Mọi thứ chạy ngay trên máy, không cần mạng.</p>
-            <ol>
-              <li>Chọn đề có sẵn hoặc mở file <code>.json</code>. Xưởng có thể dùng rập DXF.</li>
-              <li>Bấm <strong>Chạy chia đơn &amp; giác</strong>.</li>
-              <li>So các phương án, chỉnh tay nếu cần, rồi tải file kết quả và báo cáo.</li>
+            <h3>Bốn bước từ đơn hàng tới bàn cắt</h3>
+            <p>Phần mềm tự phối cỡ, tính số lớp, số bàn, xếp từng sơ đồ rồi kiểm lại. Mọi thứ chạy ngay trên máy, không cần mạng.</p>
+            <ol class="intro-buoc">
+              <li><b>Chọn đề</b> ở ô <strong>Đề có sẵn</strong> hoặc mở file <code>.json</code>. Số bộ từng cỡ sửa được ngay trong bảng.</li>
+              <li><b>Chọn chiều hướng.</b> Số lớp, số bộ và chiều dài bàn đã điền sẵn; bạn nhập số nào thì kết quả không vượt số đó.</li>
+              <li><b>Bấm</b> <strong>Chạy chia đơn &amp; giác</strong>, chờ khoảng 80 giây. Thấy đủ tốt thì bấm <strong>Đủ rồi, lấy bản này</strong>.</li>
+              <li><b>Chọn một phương án</b>, chỉnh tay nếu cần, rồi tải <strong>File kết quả nộp</strong> hoặc <strong>Xuất báo cáo SX</strong>.</li>
             </ol>
+            <p class="hint">Xưởng có file rập DXF thì vào thẻ <strong>Rập DXF của xưởng</strong> rồi gõ đơn hàng.</p>
           </div>
         </section>
 
@@ -1145,12 +1159,13 @@
           </svg>
           <div class="intro-chu">
             <h3>Mỗi phương án một thế mạnh</h3>
-            <p>Mỗi lần chạy cho ít nhất ba cách cắt, bản nào cũng đúng số lượng từng cỡ: hiệu suất cao nhất, ít bàn nhất, rẻ nhất, hoặc cân bằng, bàn ngắn, xấp mỏng. Bản hiệu suất cao nhất được chọn sẵn.</p>
+            <p>Mỗi lần chạy cho ít nhất ba cách cắt, bản nào cũng đúng số lượng từng cỡ. Bấm vào thẻ nào thì sơ đồ và tám chỉ tiêu ở trên cùng đổi theo cách cắt đó.</p>
             <ul>
-              <li>Xem máy bớt vải từng bước, thấy đủ tốt thì bấm <strong>Đủ rồi</strong> để lấy ngay.</li>
-              <li>Tám chỉ tiêu của đề luôn nằm trên cùng và tính lại khi bạn chỉnh sơ đồ.</li>
-              <li>Mỗi phương án giữ riêng phần chỉnh tay của nó.</li>
-              <li>Tự nhập số lớp, số bộ hoặc chiều dài bàn thì kết quả không bao giờ vượt quá.</li>
+              <li><b>Hiệu suất cao nhất:</b> ít vải nhất, được chọn sẵn.</li>
+              <li><b>Ít bàn nhất:</b> trải và cắt ít lần nhất, đổi lại tốn thêm ít vải.</li>
+              <li><b>Rẻ nhất:</b> tính cả tiền vải lẫn tiền mỗi bàn.</li>
+              <li>Tùy đơn có thêm bản cân bằng, bàn ngắn hoặc xấp mỏng.</li>
+              <li>Số nhỏ dưới mỗi thẻ là chênh lệch so với bản hiệu suất cao nhất. Bản nào giữ riêng phần chỉnh tay của bản đó.</li>
             </ul>
           </div>
         </section>
@@ -1165,7 +1180,7 @@
           </svg>
           <div class="intro-chu">
             <h3>Chỉnh tay ngay trên hình</h3>
-            <p>Bấm vào một mảnh để kéo đi, hoặc kéo chấm tròn phía trên mảnh để xoay góc bất kỳ. Chỗ đặt sai thì mảnh tự về vị trí hợp lệ trước đó.</p>
+            <p>Bấm vào một mảnh để kéo đi, hoặc kéo chấm tròn phía trên mảnh để xoay góc bất kỳ. Chỗ đặt sai thì mảnh tự về vị trí hợp lệ trước đó; nút <strong>Đặt lại gốc</strong> lấy lại bản máy xếp.</p>
             <dl class="shortcut-list">
               <dt><kbd>Lăn chuột</kbd></dt><dd>Phóng to, thu nhỏ tại con trỏ</dd>
               <dt><kbd>Kéo nền</kbd></dt><dd>Di chuyển bàn cắt (hoặc giữ <kbd>Space</kbd>)</dd>
@@ -1219,31 +1234,38 @@
           </div>
         </section>
 
-        <section class="intro-trang" aria-label="Trang 6: Trợ lý AI và minh bạch">
+        <section class="intro-trang" aria-label="Trang 6: Máy tính toán, người quyết định">
           <svg class="intro-hinh" viewBox="0 0 320 240" aria-hidden="true">
-            <path class="bong" d="M44 54h176a10 10 0 0 1 10 10v58a10 10 0 0 1-10 10H96l-30 24v-24H44a10 10 0 0 1-10-10V64a10 10 0 0 1 10-10z"/>
-            <path class="net" d="M58 82h128M58 104h88"/>
-            <path class="bong-2" d="M146 152h140a10 10 0 0 1 10 10v30a10 10 0 0 1-10 10H146a10 10 0 0 1-10-10v-30a10 10 0 0 1 10-10z"/>
-            <text x="216" y="182" text-anchor="middle">AI · hỗ trợ giải thích</text>
+            <path class="bong" d="M30 84h72a8 8 0 0 1 8 8v52a8 8 0 0 1-8 8H30a8 8 0 0 1-8-8V92a8 8 0 0 1 8-8zM124 84h72a8 8 0 0 1 8 8v52a8 8 0 0 1-8 8h-72a8 8 0 0 1-8-8V92a8 8 0 0 1 8-8z"/>
+            <path class="bong-2" d="M218 84h72a8 8 0 0 1 8 8v52a8 8 0 0 1-8 8h-72a8 8 0 0 1-8-8V92a8 8 0 0 1 8-8z"/>
+            <path class="net" d="M110 118h6m-3-4 4 4-4 4M204 118h6m-3-4 4 4-4 4"/>
+            <text x="66" y="114" text-anchor="middle">Máy</text><text x="66" y="132" text-anchor="middle">tính</text>
+            <text x="160" y="114" text-anchor="middle">Bộ kiểm</text><text x="160" y="132" text-anchor="middle">soát lại</text>
+            <text x="254" y="114" text-anchor="middle">Bạn</text><text x="254" y="132" text-anchor="middle">quyết định</text>
           </svg>
           <div class="intro-chu">
-            <h3>Trợ lý AI và minh bạch</h3>
-            <p>Trợ lý giải thích tám chỉ tiêu, gợi ý thông số xưởng và cách chỉnh tay. Nội dung do AI tạo luôn có nhãn và có thể sai.</p>
+            <h3>Máy tính toán, người quyết định</h3>
+            <p>Sơ đồ, số lớp và tám chỉ tiêu do thuật toán chạy trên máy tính ra, một bộ kiểm riêng soát lại; không phải AI trả lời.</p>
             <ul>
-              <li>Phép tính tối ưu và phép kiểm hình học do thuật toán chạy trên máy thực hiện, không phải AI trả lời.</li>
               <li>Kỹ thuật viên là người xác nhận phương án cuối cùng.</li>
+              <li>Rê chuột vào một ô hay một nút bất kỳ để xem giải thích.</li>
+              <li>Mở lại hướng dẫn này bằng nút <strong>Hướng dẫn</strong> ở góc trên bên phải.</li>
             </ul>
-            <button type="button" id="btn-intro-chat" class="btn btn-sm btn-secondary" data-chu-thich="Mở trợ lý AI, nếu mô-đun chat đã được gắn vào trang.">Mở trợ lý AI</button>
-            <p id="intro-chat-status" class="hint" role="status"></p>
+            <!-- Chỉ hiện khi mô-đun trợ lý đã gắn vào trang: mô-đun đặt document.body.dataset.troLy = "1" và nghe sự kiện giac:open-chat -->
+            <div id="intro-tro-ly" class="hidden">
+              <p>Trợ lý AI giải thích tám chỉ tiêu, gợi ý thông số xưởng và cách chỉnh tay. Nội dung do AI tạo luôn có nhãn và có thể sai.</p>
+              <button type="button" id="btn-intro-chat" class="btn btn-sm btn-secondary" data-chu-thich="Mở trợ lý AI để hỏi về chỉ tiêu, thông số xưởng hoặc cách chỉnh tay.">Mở trợ lý AI</button>
+              <p id="intro-chat-status" class="hint" role="status"></p>
+            </div>
           </div>
         </section>
       </div>
 
       <div class="intro-chan">
-        <label class="checkbox-label" data-chu-thich="Lần sau mở trang sẽ vào thẳng phần làm việc. Mở lại bằng nút Giới thiệu ở góc trên."><input type="checkbox" id="intro-khong-hien" /><span>Không tự hiện khi mở trang</span></label>
-        <div id="intro-cham" class="intro-cham" role="group" aria-label="Chọn trang giới thiệu"></div>
+        <label class="checkbox-label" data-chu-thich="Lần sau mở trang sẽ vào thẳng phần làm việc. Mở lại bằng nút Hướng dẫn ở góc trên."><input type="checkbox" id="intro-khong-hien" /><span>Không tự hiện khi mở trang</span></label>
+        <div id="intro-cham" class="intro-cham" role="group" aria-label="Chọn trang hướng dẫn"></div>
         <div class="intro-nut">
-          <button type="button" id="btn-intro-lui" class="btn btn-sm btn-secondary" data-chu-thich="Về trang trước (phím ←).">Trước</button>
+          <button type="button" id="btn-intro-lui" class="btn btn-sm btn-secondary" data-chu-thich="Về trang trước (phím ←). Ở trang đầu thì tắt hướng dẫn và vào làm luôn.">Bỏ qua</button>
           <button type="button" id="btn-intro-toi" class="btn btn-sm btn-primary" data-chu-thich="Sang trang sau (phím →), hoặc kéo ngang để lướt.">Tiếp</button>
         </div>
       </div>
