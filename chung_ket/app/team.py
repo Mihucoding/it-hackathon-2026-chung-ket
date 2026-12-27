@@ -15,8 +15,8 @@ from dataclasses import replace
 from pathlib import Path
 
 from .breed import PENALTY, moves, resize, twins
-from .nest import SO_DO, SO_DO_MODE, Marker, NestJob, SoDoJob, nester_available, so_do_can
-from .plan import TABLE
+from .nest import BLOCKS, ROWS, SO_DO, SO_DO_MODE, Marker, NestJob, SoDoJob, nester_available, so_do_can
+from .plan import MANY, TABLE
 
 sys.path.append(str(Path(__file__).resolve().parent.parent.parent))
 from ke_hoach import chay as old  # noqa: E402
@@ -24,11 +24,9 @@ from ke_hoach import chon as old_chon  # noqa: E402
 from ke_hoach import doan_dai  # noqa: E402
 
 JOIN = 0.001  # mm chừa giữa hai khối nối đuôi, để sai số làm tròn không thành chồng
-ROWS = ("--hang", "1", "--hang-lon", "0.12", "--hang-phan", "0.5")  # dựng theo hàng: cờ của bản cũ, hợp với sơ đồ dài
-BLOCKS = ("--hang", "0")  # dựng theo khối: hợp với sơ đồ ngắn
 MIN_RUN = 2.0
 BREED_GAIN = 0.0005  # đoán bớt được ít hơn chừng này phần vải thì khỏi đổi cỡ
-MANY = 5  # trên chừng này cỡ thì số cách ghép tăng quá nhanh, phải lọc bớt trước khi tính
+CROWD = 5  # trên chừng này cỡ thì số cách ghép hai sơ đồ dài tăng quá nhanh, phải lọc bớt trước khi tính
 FOCUS = 4  # số sơ đồ dài giác thử cho kế hoạch tập trung
 FILL = 1.5  # giây mỗi lượt giác chen vào lúc bộ chọn kế hoạch đang tính
 
@@ -134,6 +132,30 @@ class TeamLoop(old.Lap):
         self._take_short()
         super()._xep_moi(viec, giay)
 
+    def chon_lai(self):
+        """Nhiều cỡ: chon.py duyệt 3^S nhóm cỡ, không kịp giờ. Chọn thẳng trên các cột đã giác."""
+        if self.S <= MANY:
+            return super().chon_lai()
+        cols = {v: k["length"] for v, k in self.so_do.items()}
+        sol = self.pl.master.choose(cols, seconds=max(0.5, min(3.0, 0.03 * self.quy)), hint=dict(self.re_nhat() or []))
+        if sol:
+            self._them(sorted(sol.items(), key=lambda x: (-x[1], x[0])))
+
+    def chay(self) -> bool:
+        """Nhiều cỡ mà chưa ghép được kế hoạch thì để Planner giác tiếp theo cột; đường dự phòng cũ duyệt 2^S nhóm cỡ, hết bộ nhớ."""
+        return super().chay() if self.S <= MANY else self._chay_tron()
+
+    def _ket_vong(self, *a):
+        if self.S <= MANY:  # nhiều cỡ: `_chon_cot` chốt chính xác trên cùng các sơ đồ đó, nhanh hơn
+            super()._ket_vong(*a)
+
+    def _chon_va_ghi(self):
+        if self.S <= MANY:
+            return super()._chon_va_ghi()
+        self.chon_lai()  # không cần đủ bảng nối đuôi của từng cỡ
+        if self.phuong_an():
+            self.tam(self)
+
     # ---- chia giờ ---------------------------------------------------------------------------------------------------
     def _chay_tron(self) -> bool:
         """Ba chặng: giác nhanh mọi sơ đồ ngắn; thử các sơ đồ dài do mô hình đề xuất; dồn giờ cho kế hoạch tốt nhất trên cả hai loại.
@@ -218,8 +240,8 @@ class TeamLoop(old.Lap):
             return out
 
         plans, first = [], mains(Q)
-        if S.stop > MANY:  # nhiều cỡ: chỉ ghép thêm sơ đồ thứ hai cho những sơ đồ chính đoán là khít nhất
-            first = dict(sorted(first.items(), key=lambda m: cost(*m) + sum((n - m[1] * x) * c for n, x, c in zip(Q, m[0], price)))[:2 * MANY])
+        if S.stop > CROWD:  # nhiều cỡ: chỉ ghép thêm sơ đồ thứ hai cho những sơ đồ chính đoán là khít nhất
+            first = dict(sorted(first.items(), key=lambda m: cost(*m) + sum((n - m[1] * x) * c for n, x, c in zip(Q, m[0], price)))[:2 * CROWD])
         for v, p in first.items():
             for u, pu in ((v, p), *((tuple(x - (i == j) for i, x in enumerate(v)), p) for j in S if v[j] and sum(v) > 4)):
                 pu = min(n // x for n, x in zip(Q, u) if x)

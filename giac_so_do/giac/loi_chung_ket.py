@@ -88,7 +88,7 @@ def _dung_han(con: subprocess.Popen) -> None:
     if con.poll() is None:
         try:
             os.killpg(con.pid, signal.SIGKILL) if os.name == "posix" else con.kill()
-        except ProcessLookupError:
+        except (ProcessLookupError, PermissionError):  # vừa tự thoát xong; macOS báo PermissionError chứ không báo như Linux
             pass
     con.wait()
 

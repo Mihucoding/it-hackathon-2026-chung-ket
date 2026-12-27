@@ -21,14 +21,18 @@ from ortools.linear_solver import pywraplp
 from ortools.sat.python import cp_model
 
 from .model import Problem
-from .nest import Marker, NestError, NestJob, Settings, SoDoJob, nester_available, so_do_can
+from .nest import BLOCKS, ROWS, Marker, NestError, NestJob, Settings, SoDoJob, nester_available, so_do_can
 
 TABLE = 10_000.0  # mm, mức dài nhất tự chọn khi người dùng không nhập bàn cắt
 UNIT = 1000  # quy hoạch nguyên tính theo phần nghìn mm
 FEW = 60  # đơn ít cỡ: tổng số cách phối vừa bàn cắt không quá chừng này thì giác thử hết
 MIN_RESCUE = 3.0  # giây; còn từ chừng này thì giác tiếp bằng cách chỉ dùng sơ đồ ngắn khi vòng lặp chính lỗi
 RETRY = 0.3  # giây cho lõi nester giác lại khi lõi so-do hỏng một sơ đồ
+MANY = 6  # quá chừng này cỡ thì đổi cách sinh và chọn sơ đồ; đơn S đến XL không bị ảnh hưởng
+SHORT_MIN = 0.45  # nhiều cỡ: giây trung bình ít nhất cho một sơ đồ ngắn, dùng để giới hạn số sơ đồ giác ở chặng đầu
 MIN_LENGTH = 300  # mm vải; sơ đồ có diện tích rập ngắn hơn mức này thường không lấp đủ khổ
+SURE = 0.4  # điểm độ khít; hai kiểu dựng chênh nhau ít hơn mức này thì coi như ngang nhau (sai số của phép so khoảng 0,2)
+PROBE = 2.0  # giây; lượt giác ngắn hơn mức này chưa đủ để so hai kiểu dựng, nên giờ ít thì giữ cách cũ
 DEFAULT_PLIES = 100  # số lớp dùng khi người dùng để trống; không ảnh hưởng tới lượng vải
 
 
@@ -75,6 +79,17 @@ def ratios(problem: Problem, kmax: int) -> list[tuple[int, ...]]:
     many = (Counter(c) for k in range(1, kmax + 1) for c in itertools.combinations_with_replacement(range(len(caps)), k))
     out = [tuple(m[i] for i in range(len(caps))) for m in many if all(caps[i] >= n for i, n in m.items())]
     return sorted(out, key=lambda r: (sum(r), [-x for x in r]))
+
+
+def few_ratios(problem: Problem, sets: int) -> list[tuple[int, ...]]:
+    """Đơn nhiều cỡ: các cách phối `sets` bộ (không duyệt tích mọi cỡ), nhiều hàng và cỡ gần nhau đứng trước."""
+    need = [problem.order[s] for s in problem.sizes]
+    out = []
+    for pick in itertools.combinations_with_replacement(range(len(need)), sets):
+        r = tuple(pick.count(i) for i in range(len(need)))
+        if all(k <= n for k, n in zip(r, need)):
+            out.append((min(need[i] // r[i] for i in set(pick)), pick[-1] - pick[0], r))
+    return [r for *_, r in sorted(out, key=lambda x: (-x[0], x[1]))]
 
 
 def balanced_ratios(problem: Problem, sets: int) -> list[tuple[int, ...]]:
@@ -183,12 +198,15 @@ class Planner:
         self.share = (0.22, 0.25)  # phần thời gian cho chặng sơ đồ ngắn và chặng thử sơ đồ dài
         # Thứ tự các kiểu giác kỹ sơ đồ dài: dựng mới theo hàng, ép tiếp, ép tiếp và cho từng chi tiết xoay riêng.
         self.can_loosen = st.mode == "free" and not st.pins
-        self.loose_build = False  # để đo: chế độ tự do cho lõi so-do xoay riêng từng chi tiết ngay từ lúc dựng
+        self.loose_build = self.can_loosen  # tự do: lõi so-do xoay riêng từng chi tiết ngay từ lúc dựng
         self.cycle = ("rows", "press", "loose") if self.can_loosen else ("rows", "press")
         self.breed = True  # đổi cỡ vài bộ của sơ đồ khít nhất để có sơ đồ mới (breed.py)
         self.press = True  # sơ đồ ngắn: ép tiếp bằng lõi so-do
         self.focus = True  # thử kế hoạch chỉ gồm một hoặc hai sơ đồ dài (team.py, _tap_trung)
         self.fill = True  # giác tiếp sơ đồ ngắn trong lúc bộ chọn kế hoạch đang tính
+        self.learn = True  # sơ đồ ngắn: học xem đơn này hợp dựng theo hàng hay theo khối
+        self.lean = 0.0  # dựng theo hàng khít hơn dựng theo khối bao nhiêu điểm ở đơn này
+        self.trial: dict[tuple, dict[str, float]] = {}  # sơ đồ -> kiểu dựng -> độ khít (%)
         self.p, self.st, self.lim, self.T = problem, st, limits, max(5.0, seconds)
         self.workers = workers or os.cpu_count() or 2
         self.on_change = on_change
@@ -214,10 +232,14 @@ class Planner:
         table = self.lim.table_mm or TABLE
         fit = min(most, int(table * W / min(self.p.set_area[s] for s in self.p.sizes)))
         self.scan_all = math.comb(fit + len(self.p.sizes), fit) <= FEW
+        many = len(self.p.sizes) > MANY
         if self.scan_all:  # chiều dài thật lên xuống theo bậc, với đơn một cỡ có khi 15 bộ khít hơn 25 bộ tới 2 điểm
-            return [r for r in ratios(self.p, fit) if self._area(r) / W <= table]
+            every = [r for k in range(1, fit + 1) for r in few_ratios(self.p, k)] if many else ratios(self.p, fit)
+            return [r for r in every if self._area(r) / W <= table]
         unit = math.ceil(MIN_LENGTH * W * self.p.total / self.p.order_area)
-        found = ratios(self.p, min(most, 6 if unit == 1 else 3))
+        # Nhiều cỡ: một bộ từng cỡ đứng đầu để luôn được giác, rồi tới các cặp.
+        found = ([r for k in range(1, min(most, 2) + 1) for r in few_ratios(self.p, k)] if many
+                 else ratios(self.p, min(most, 6 if unit == 1 else 3)))
         if unit > 1:
             sizes = {min(most, self.p.total, max(1, round(unit * k))) for k in (0.5, 1, 2, 3, 4)}
             found += [r for n in sorted(sizes) for r in balanced_ratios(self.p, n)]
@@ -251,7 +273,9 @@ class Planner:
         with self.lock:
             self._harvest()
             best = self.loop.re_nhat()
-            fabric = self.loop.vai(best) if best else math.inf
+            if not best:  # có sơ đồ rồi nhưng chưa ghép được thành kế hoạch đúng đơn
+                return
+            fabric = self.loop.vai(best)
             if fabric < self.fabric - 1e-6:
                 self.current, self.fabric = dict(best), fabric
                 self.history.append((self.elapsed(), fabric))
@@ -263,11 +287,38 @@ class Planner:
             return {r: self.cols[r].marker for r in self.usable()}
 
     def short_pass(self, secs: float):
-        """Giác nhanh mọi tỷ lệ 1 đến 3 bộ, mỗi luồng một sơ đồ, hai lõi thay nhau."""
+        """Giác nhanh mọi tỷ lệ 1 đến 3 bộ, mỗi luồng một sơ đồ, hai lõi thay nhau.
+
+        Có đơn hợp dựng theo hàng, có đơn hợp dựng theo khối, chênh tới 3 điểm. Nên khi đủ giờ, mỗi sơ đồ từ 2 bộ giác hai lượt nửa giờ, mỗi lượt một kiểu:
+        bản tốt hơn được giữ, còn chênh lệch trung bình cho biết kiểu nào hợp với đơn này để dùng cho các lượt dựng sau.
+        """
         todo = [r for r in self.short if self.is_short(r)]
+        floor = 0.21  # `_parallel` bỏ lượt từ 0,2 giây trở xuống: ít giờ thì mỗi sơ đồ vẫn phải được giác
+        if len(self.p.sizes) > MANY:  # chia đều thì mỗi lượt dưới 0,2 giây và bị bỏ: chỉ giác phần đầu danh sách cho đủ giờ
+            todo, floor = todo[: max(len(self.p.sizes), int(secs * self.workers / SHORT_MIN))], 0.25
+            one = [r for r in todo if sum(r) == 1]  # mỗi cỡ một sơ đồ 1 bộ là phần bắt buộc, được lấn giờ của các chặng sau
+            self._parallel([(self.cols[r], floor, "new") for r in one], 0.6 * self._left())
+            todo = [r for r in todo if sum(r) > 1]
+            secs = max(0.0, secs - self.elapsed())
+            if not todo or not secs:
+                return
         rate = secs * self.workers / sum(self.area[r] for r in todo)
-        # `_parallel` bỏ lượt từ 0,2 giây trở xuống: nhiều cỡ mà ít giờ thì mỗi sơ đồ vẫn phải được giác
-        self._parallel([(self.cols[r], max(0.21, rate * self.area[r]), "new") for r in todo], secs * 1.3)
+        both = {r for r in todo if self.learn and sum(r) > 1 and rate * self.area[r] >= 2 * PROBE
+                and so_do_can(self.p, self.st, {s: k for s, k in zip(self.p.sizes, r) if k})}
+        jobs = [(self.cols[r], max(floor, rate * self.area[r] / (2 if r in both else 1)), how)
+                for r in todo for how in (("rows", "blocks") if r in both else ("new",))]
+        self._parallel(jobs, secs * 1.3)
+        for r in both:
+            self.cols[r].runs = 1
+        done = {r: t["rows"] - t["blocks"] for r, t in self.trial.items() if len(t) == 2}
+        most = min(3, max(map(sum, done), default=0))
+        gap = sorted(d for r, d in done.items() if sum(r) >= most)
+        if len(gap) > 2:  # bỏ cặp chênh nhất ở mỗi đầu rồi lấy trung bình
+            self.lean = sum(gap[1:-1]) / (len(gap) - 2)
+
+    def builder(self, turn: int) -> tuple:
+        """Cờ của lượt dựng mới: kiểu hợp với đơn này; hai kiểu ngang nhau thì thay phiên."""
+        return ROWS if (self.lean > 0 if abs(self.lean) > SURE else turn % 2) else BLOCKS
 
     def is_short(self, ratio: tuple[int, ...]) -> bool:
         """Sơ đồ thuộc chặng ngắn: tối đa 3 bộ, hoặc dài không quá vài bộ thường khi bộ rập nhỏ."""
@@ -290,6 +341,8 @@ class Planner:
         def one(job):
             c, secs, how = job
             secs = min(secs, end - self.elapsed(), self._left() - 0.4)
+            if sum(c.ratio) == 1 and c.marker is None and secs <= 0.2 and self._left() > 0.6:
+                secs = min(0.35, self._left() - 0.4)
             if secs > 0.2 and not self.stop_event.is_set():
                 self._attempt(c, secs, how)
             c.busy = False
@@ -326,7 +379,8 @@ class Planner:
 
         def work():
             try:
-                self.loop.chay()
+                if not self.loop.chay() and len(self.p.sizes) > MANY:
+                    self.crashed = True
             except Exception:  # lỗi ở phần sơ đồ dài không được làm mất các sơ đồ đã giác
                 self.crashed = True
                 traceback.print_exc()
@@ -357,6 +411,9 @@ class Planner:
         """Sinh việc cho các luồng: (cột, số giây, kiểu chạy)."""
         T, P = self.T, self.workers
         singles = [r for r in self.cols if sum(r) == 1]
+        if len(self.p.sizes) > MANY:  # vào đây khi còn cỡ chưa có sơ đồ dùng được: giác các cỡ đó trước
+            done = self.usable()
+            singles = [r for r in singles if r not in done] or singles
         for r in singles:
             yield r, max(1.0, 0.03 * T), "new"
         rest = [r for r in self.cols if sum(r) in (2, 3)]
@@ -428,7 +485,7 @@ class Planner:
         # Ép tiếp bằng lõi so-do: từ cùng một bản, cùng số giây thì bớt vải hơn hẳn nester ép tiếp hoặc dựng lại từ đầu.
         press = (warm and self.cores == "team" and self.press and so_do_can(self.p, self.st, ratio)
                  and not (self.can_loosen and c.runs % 4 == 3))  # tự do: thỉnh thoảng để nester ép, vì có bản so-do không gỡ được chỗ chạm khít
-        old_core = press or not warm and so_do_can(self.p, self.st, ratio) and self._old_core_turn(c.runs)
+        old_core = press or how in ("rows", "blocks") or not warm and so_do_can(self.p, self.st, ratio) and self._old_core_turn(c.runs)
         if self.cores in ("so_do", "nester"):
             old_core = self.cores == "so_do"
             warm = warm and not old_core
@@ -440,7 +497,8 @@ class Planner:
         if press:
             job = SoDoJob(self.p, ratio, self.st, secs, seed, start=c.marker, loose=self.can_loosen)
         elif old_core:
-            job = SoDoJob(self.p, ratio, self.st, secs, seed, loose=self.loose_build)
+            kind = {"rows": ROWS, "blocks": BLOCKS}.get(how) or (self.builder(c.runs) if self.trial and sum(c.ratio) > 1 else ())
+            job = SoDoJob(self.p, ratio, self.st, secs, seed, kind, loose=self.loose_build)
         else:
             job = NestJob(self.p, ratio, self.st, secs, seed, c.marker.items if warm else None, c.marker.length if warm else 0.0)
         while job.running():
@@ -461,6 +519,8 @@ class Planner:
         m.seconds = c.seconds = c.seconds + time.monotonic() - job.t0
         with self.lock:
             c.offer(m)
+            if how in ("rows", "blocks"):
+                self.trial.setdefault(c.ratio, {})[how] = 100 * self.area[c.ratio] / (self.p.W * m.length)
 
     def _old_core_turn(self, run: int) -> bool:
         """Hai lõi thay nhau để đổi cách tìm. Lõi so-do mở đầu, riêng chế độ tự do thì lõi nester: đo 8 sơ đồ ngắn hơn 0,4 điểm."""
@@ -494,7 +554,8 @@ class Planner:
     def plans(self) -> list[Plan]:
         cols = self.usable()
         cap = self.lim.max_plies or DEFAULT_PLIES
-        best = self.master.choose(cols, seconds=8, hint=self.current) if cols else None
+        many = len(self.p.sizes) > MANY  # nhiều cỡ thì CP-SAT ít khi chứng minh xong, dùng hết giờ được cấp
+        best = self.master.choose(cols, seconds=1.5 if many else 8, hint=self.current) if cols else None
         if best is None:
             if self.message:
                 raise Infeasible(self.message)
@@ -506,7 +567,7 @@ class Planner:
                 break
             sol = None
             for slack in (1.02, 1.05, math.inf):  # phương án ít bàn, ít sơ đồ vẫn phải tốn vải gần bằng phương án tốt nhất, nếu được
-                sol = sol or self.master.choose(cols, goal, cap, 2, ban=[set(s) for s in seen], most=slack * least)
+                sol = sol or self.master.choose(cols, goal, cap, 0.3 if many else 2, ban=[set(s) for s in seen], most=slack * least)
             if sol and sol not in seen:
                 plan = self._plan(goal, "", sol, cap)
                 # Chỉ gọi là "ít bàn nhất", "ít sơ đồ nhất" khi đúng là ít hơn mọi phương án đứng trước.

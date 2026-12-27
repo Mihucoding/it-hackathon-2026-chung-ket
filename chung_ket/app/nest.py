@@ -6,6 +6,7 @@ import math
 import os
 import platform
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -175,11 +176,16 @@ def _old_core() -> Path:
     """Bản biên dịch PGO nhanh hơn, nên dùng khi có; không thì dùng bản thường."""
     base, ext = ROOT.parent / "solver_cpp" / "bin", ".exe" if os.name == "nt" else ""
     fast = base / f"nest_pgo{ext}"
-    return fast if fast.exists() else base / f"nest{ext}"
+    core = fast if fast.exists() else base / f"nest{ext}"
+    newest = max((f.stat().st_mtime for f in (base.parent / "src").glob("*.*pp")), default=0)
+    if core.exists() and core.stat().st_mtime < newest:  # lõi cũ không hiểu cờ mới nên mọi lượt giác bằng lõi này đều hỏng, mất vài điểm hiệu suất
+        print("LƯU Ý: lõi giác cũ hơn mã nguồn, hãy chạy lại chung_ket/build.sh.", file=sys.stderr)
+    return core
 
 
 SO_DO = Path(os.environ.get("SO_DO") or _old_core())
 LOOSE = ("--quet", "3", "--phat-can", "1")  # xoay riêng từng chi tiết: bật quét NFP và phạt căn như hai chế độ kia
+HOLES = ("--pha-hoc", "2")  # tự do: khi kẹt thì kéo chi tiết khác vào quanh hốc trống lớn rồi gỡ lại
 SO_DO_MODE = {"one_way": "mot_chieu", "set_way": "moi_bo", "free": "manh_180"}
 
 
@@ -232,6 +238,10 @@ def shared_tables(problem: Problem) -> tuple[str, ...]:
         return ()
 
 
+ROWS = ("--hang", "1", "--hang-lon", "0.12", "--hang-phan", "0.5")  # lõi so-do dựng theo hàng: cờ của bản cũ, hợp với sơ đồ dài
+BLOCKS = ("--hang", "0")  # dựng theo khối: hợp với sơ đồ ngắn
+
+
 class SoDoJob:
     """Một lượt giác bằng lõi so-do của đội. Cùng cách dùng với NestJob, nhưng chỉ có kết quả khi chạy xong."""
 
@@ -253,11 +263,15 @@ class SoDoJob:
         src.write_text(json.dumps(don))
         if way == "free":
             extra = (*LOOSE, *extra)
+        if st.mode == "free" and not st.pins:
+            extra = (*extra, *HOLES)
         if start:
             kinds = [int(p["id"]) for size in don["sizes"] for p in size["pieces"]]
             raw = src.with_name("tho.txt")
             raw.write_text(_raw_layout(problem, st, start, {k: i for i, k in enumerate(kinds)}, way, pinned))
             extra = (*extra, "--load-start", str(raw))
+        if start:
+            extra = (*extra, "--luyen", "1")
         self.proc = subprocess.Popen([str(SO_DO), "so-do", str(src), str(self.out), "--time", f"{seconds:.2f}", "--threads", str(threads), "--seed", str(seed), "--quiet",
                                       *shared_tables(problem), *extra],
                                      stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)

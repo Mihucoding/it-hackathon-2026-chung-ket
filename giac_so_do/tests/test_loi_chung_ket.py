@@ -8,6 +8,7 @@ from __future__ import annotations
 import dataclasses
 import doctest
 import subprocess
+import sys
 import time
 import unittest
 from pathlib import Path
@@ -63,6 +64,14 @@ class GiacCaDon(unittest.TestCase):
                 self.assertEqual([loi for sd in kho.values() for loi in kiem_so_do(DE.rap, sd, cfg)], [])
                 self.assertLessEqual({(t, v.goc) for sd in kho.values() for v in sd.vi_tri for t in [v.ma.split("|")[0]] if len(goc.get(t, ())) == 1},
                                      {(t, g[0]) for t, g in goc.items()})
+
+    def test_dung_tien_trinh_vua_tu_thoat(self) -> None:
+        """Tính xong đúng lúc tiến trình con đang tự thoát: macOS báo PermissionError, lượt tính vẫn phải coi là xong."""
+        con = subprocess.Popen([sys.executable, "-S", "-c", ""], start_new_session=True)
+        time.sleep(0.5)
+        with mock.patch.object(con, "poll", return_value=None):
+            lck._dung_han(con)
+        self.assertEqual(con.returncode, 0)
 
     def test_dung_giua_chung(self) -> None:
         """Bấm dừng khi đã đủ đơn: trả kho ngay và không để sót tiến trình nào."""

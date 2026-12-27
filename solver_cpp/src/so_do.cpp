@@ -1004,6 +1004,10 @@ struct Opts {
   double rot_min = 0.25;  // tu_do + free_nfp: chỉ giữ hai góc 90/270 khi mô hình gợi ý xoay cho chúng ít nhất chừng này
   int swap_trapped = 0;   // 1: đổi chỗ hai mảnh lớn thì dời theo các mảnh nhỏ bị đè
   int coop = 0;           // 1: thử nhanh nhiều khối rồi dồn luồng vào vài khối tốt nhất
+  int void_ops = 0;       // phá và xếp lại quanh hốc trống lớn (SearchParams::void_ops)
+  double luyen = 0, luyen_cuoi = 0.1, luyen_phan = 1;  // ép tiếp bằng luyện kim: xem SearchParams::luyen; phan: phần thời gian dành cho nó
+  int luyen_ni = 12, luyen_qp = 1, luyen_it = 1, luyen_it0 = 1, luyen_quet = 150, luyen_kl = 3;
+  double luyen_tr = 1.5;
   int plans = 2;          // số cách chia đơn được thử ở bước dựng khối
   double gather = 250;    // khóa hướng: gom mảnh mỏng thành chồng lồng khít rộng khoảng chừng này mm, ghép đôi mảnh có khấc; 0: tắt
   bool only_columns = false;  // chỉ để kiểm phương án cuối: bỏ mọi bản vẽ khác
@@ -1100,6 +1104,16 @@ int run(const std::string& in, const std::string& out, const Opts& a) {
   P.scan_focused = a.scan_near;
   const int threads = a.threads > 0 ? a.threads : static_cast<int>(std::max(1u, std::thread::hardware_concurrency()));
   P.swap_trapped = a.swap_trapped > 0;
+  P.void_ops = a.void_ops;
+  P.luyen = a.luyen;
+  P.luyen_cuoi = a.luyen_cuoi;
+  P.luyen_ni = a.luyen_ni;
+  P.luyen_qp = a.luyen_qp;
+  P.luyen_it = a.luyen_it;
+  P.luyen_quet = a.luyen_quet;
+  P.luyen_kl = a.luyen_kl;
+  P.luyen_tr = a.luyen_tr;
+  P.luyen_it0 = a.luyen_it0;
   P.nen_cap_deg = 0.0;       // chung kết chỉ cho phép 0/180 độ: nén chỉ tịnh tiến, không xoay
   P.free_rotation = false;
   preprocess(inst, pp);
@@ -1209,7 +1223,9 @@ int run(const std::string& in, const std::string& out, const Opts& a) {
   Pairing gom;
   size_t stacks = 0;
   gom.n_orig = static_cast<int>(inst.types.size());
-  const bool do_gom = (o.dir == Dir::MotChieu || o.dir == Dir::MoiBo);
+  const bool from_start = !a.load_start.empty();
+  const int row_threads = a.hang > 0 ? a.hang : auto_row_threads;
+  const bool do_gom = !from_start && (o.dir == Dir::MotChieu || o.dir == Dir::MoiBo);
   if (hang && do_gom && a.gather > 0) {
     gom.inst = inst;
     StackOpts so;
@@ -1225,9 +1241,10 @@ int run(const std::string& in, const std::string& out, const Opts& a) {
   if (tied) {
     inst = gom.inst;
     log("gom %zu kiểu chồng mảnh mỏng, %zu kiểu cặp mảnh có khấc", stacks, gom.parts.size() - stacks);
-  } else {  // mảnh ghép để chèn hoặc dựng khối: có nhiều cỡ và hai chiều nên xét nhiều loại lớn hơn mức mặc định
+  } else if (!from_start) {  // mảnh ghép để chèn hoặc dựng khối: chỉ bỏ cặp lớn khi không dùng pack_straight (không có phần dư tuần hoàn)
+    const bool pure_rows = hang && row_threads == 1 && left_pool.empty();
     pr = make_pairs(inst, pp, 0.05, 2, std::min(5.0, 0.03 * a.time), a.stack > 0,
-                    std::min(24, 8 * static_cast<int>(o.sets.size()) * (o.dir == Dir::MoiBo ? 2 : 1)));
+                    std::min(24, 8 * static_cast<int>(o.sets.size()) * (o.dir == Dir::MoiBo ? 2 : 1)), pure_rows);
   }
   log("%d loại mảnh, %zu mảnh ghép, %d luồng", gom.n_orig, pr.parts.size(), threads);
 
@@ -1252,7 +1269,7 @@ int run(const std::string& in, const std::string& out, const Opts& a) {
   if (a.nfp) {
     const bool root = a.root >= 0 ? a.root > 0 : true;
     attach_nfp(inst, root);
-    if (!tied) attach_nfp(pr.inst, root);
+    if (!tied && !pr.parts.empty()) attach_nfp(pr.inst, root);
   }
   if (a.check_nfp > 0) return check_nfp(inst, a.check_nfp, a.seed) + (tied ? 0 : check_nfp(pr.inst, a.check_nfp, a.seed + 1)) ? 1 : 0;
 
@@ -1272,7 +1289,6 @@ int run(const std::string& in, const std::string& out, const Opts& a) {
                         ((est_len < 2.0 * a.target || few) && k % 2 == 1);
     jobs.push_back(direct ? whole : plans[static_cast<size_t>(few ? k / 2 : k) % plans.size()]);
   }
-  const int row_threads = a.hang > 0 ? a.hang : auto_row_threads;
   if (lock)
     log("mảnh lớn nằm dài: %.0f%% diện tích, mảnh nhỏ: %.0f%%, %s", 100 * mix.flat, 100 * mix.small,
         !hang ? "xếp theo khối" : row_threads == 1 ? "xếp theo hàng" : "xếp cả theo hàng lẫn theo khối");
@@ -1363,7 +1379,8 @@ int run(const std::string& in, const std::string& out, const Opts& a) {
   if (starts.empty() || starts[0].items.empty()) throw std::runtime_error("không dựng được bản vẽ");
 
   // Bước 2: mọi luồng cùng ép ngắn cả bản vẽ, luôn chia sẻ bản tốt nhất.
-  const double win = a.win >= 0 ? a.win : 0.5;
+  const bool luyen = a.luyen > 0 && !a.load_start.empty();
+  const double win = luyen ? 0.0 : a.win >= 0 ? a.win : 0.5;
   // Mỗi luồng ép một đoạn của cùng một bản vẽ trong `secs` giây; kết quả đứng đầu danh sách `starts`.
   auto press_windows = [&](const SearchParams& Q, double secs, uint64_t salt) {
     Marker M;
@@ -1425,6 +1442,10 @@ int run(const std::string& in, const std::string& out, const Opts& a) {
     L.rebuild(s.items, s.len);
     Searcher S(inst, Q, a.seed * 7919ULL + 31ULL * k + 5, dl);
     if (L.n_pairs() > 0 && !S.separate(L)) return;
+    if (luyen) {
+      Searcher A(inst, Q, a.seed * 7919ULL + 31ULL * k + 6, after(a.luyen_phan * left_s(dl)));
+      A.anneal_strip(L, &sh);
+    }
     S.continue_strip(L, &sh);
     log("luồng %d: %lld phép thử, %lld lần gỡ chồng (%lld được)", k, S.stats().evals, S.stats().seps, S.stats().sep_ok);
   });
@@ -1518,6 +1539,17 @@ int so_do_main(int argc, char** argv) {
     else if (k == "--quet-top") a.scan_top = std::atoi(val());
     else if (k == "--quet-gan") a.scan_near = std::atoi(val());
     else if (k == "--it-manh") a.few = std::atoi(val());
+    else if (k == "--pha-hoc") a.void_ops = std::atoi(val());
+    else if (k == "--luyen") a.luyen = std::atof(val());
+    else if (k == "--luyen-cuoi") a.luyen_cuoi = std::atof(val());
+    else if (k == "--luyen-ni") a.luyen_ni = std::atoi(val());
+    else if (k == "--luyen-qp") a.luyen_qp = std::atoi(val());
+    else if (k == "--luyen-it") a.luyen_it = std::atoi(val());
+    else if (k == "--luyen-it0") a.luyen_it0 = std::atoi(val());
+    else if (k == "--luyen-quet") a.luyen_quet = std::atoi(val());
+    else if (k == "--luyen-kl") a.luyen_kl = std::atoi(val());
+    else if (k == "--luyen-tr") a.luyen_tr = std::atof(val());
+    else if (k == "--luyen-phan") a.luyen_phan = std::atof(val());
     else if (k == "--plans") a.plans = std::atoi(val());
     else if (k == "--quiet") a.quiet = true;
     else if (in.empty()) in = k;

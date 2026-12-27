@@ -2,9 +2,11 @@
 #include "nen_xoay.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <limits>
 
 namespace {
@@ -385,6 +387,10 @@ void Searcher::refine(Layout& L, int i, Pose& p, Placed& g, double& cost) {
   const int max_it = use_rot ? 120 : 80;
   // Còn chồng sâu hơn vài mm thì bước nhỏ không đưa về 0 được, và mảnh này sẽ còn được dời lại: dừng ở bước refine_coarse.
   const double deep = P_.refine_coarse > 0 && !use_rot && L.rooted() ? L.shallow_cost(i, 2.0 * P_.refine_coarse) : kInf;
+  // Chỉ dời: chỉ các mảnh quanh đây mới có thể chạm, gom chúng một lần (gom lại khi đi quá xa) rồi tính theo lô.
+  Vec mid{g.ox, g.oy};
+  double reach = 3.0 * step[0];
+  bool near = !use_rot && g.tmpl && !g.circle && cost > 0 && L.focus(i, *g.tmpl, g.box, mid.x, mid.y, reach);
   for (int it = 0; it < max_it && cost > 0; ++it) {
     const int d = it % ndims;
     if (cost > deep && step[0] < P_.refine_coarse && step[1] < P_.refine_coarse) break;
@@ -393,6 +399,28 @@ void Searcher::refine(Layout& L, int i, Pose& p, Placed& g, double& cost) {
     ++st_.evals;
     bool improved = false;
     for (double sg : {1.0, -1.0}) {
+      if (near) {
+        double dx = d == 0 ? sg * step[d] : 0.0, dy = d == 1 ? sg * step[d] : 0.0;
+        if (!clamp_shift(g.box, L, inst_.W, dx, dy)) continue;
+        const double x = g.ox + dx, y = g.oy + dy;
+        if (std::fabs(x - mid.x) > reach || std::fabs(y - mid.y) > reach) {
+          mid = {g.ox, g.oy};
+          reach = std::max({std::fabs(dx), std::fabs(dy), 2.0 * step[0], 2.0 * step[1]}) + 1e-6;
+          near = L.focus(i, *g.tmpl, g.box, mid.x, mid.y, reach);
+        }
+        if (near) {
+          const double c = L.focus_eval(x, y, cost);
+          if (c >= cost) continue;
+          cost = c;
+          p.x += dx;
+          p.y += dy;
+          g.box = {g.box.x0 + dx, g.box.y0 + dy, g.box.x1 + dx, g.box.y1 + dy};
+          g.ox = x;
+          g.oy = y;
+          improved = true;
+          break;
+        }
+      }
       Pose q = p;
       if (d == 2) {
         q.th += sg * step[d];
@@ -531,6 +559,8 @@ void Searcher::squeeze(Layout& L, double new_strip) {
       if (dens[b] < dens[best_bin]) best_bin = b;
     }
     xs = base_x + (best_bin + rng_.uni()) * (span_new / kBins);
+    double hole[3];
+    if ((P_.void_ops & 8) && rng_.uni() < 0.5 && find_void(L, hole)) xs = hole[0];
   }
   std::vector<Item> its = L.items;
   for (size_t i = 0; i < its.size(); ++i) {
@@ -552,7 +582,7 @@ void Searcher::squeeze(Layout& L, double new_strip) {
 
 // Nén cả khối bằng dịch + xoay nhẹ; không làm gì khi cờ tắt hoặc đang có mảnh bị khóa.
 // limit > 0: T là lần co thất bại còn chồng nhẹ, gỡ chồng rồi nhận nếu ngắn hơn limit.
-bool Searcher::nen(Layout& T, Deadline dl, double limit) {
+bool Searcher::nen(Layout& T, Deadline dl, double limit, int max_it) {
   if (P_.nen == 0 || (!fixed_.empty() && !window_ && !pinned_)) return false;
   const std::vector<char>* fix = (window_ || pinned_) ? &fixed_ : nullptr;
   NenParams np;
@@ -560,6 +590,8 @@ bool Searcher::nen(Layout& T, Deadline dl, double limit) {
   np.rotate = np.rotate && P_.nen_cap_deg > 0.0;  // hướng khóa cứng: khỏi tính biến xoay
   np.limit = limit;
   np.min_strip = pin_floor_;
+  if (max_it > 0) np.max_it = max_it;
+  if (in_anneal_) np.tr = P_.luyen_tr, np.sweeps = P_.luyen_quet;
   if (limit <= 0) return nen_xoay(T, np, dl, fix);
   if (T.n_pairs() > P_.nen_pairs) return false;
   ++st_.nen_try;
@@ -650,7 +682,8 @@ double Searcher::shrink_window(Layout& T, const std::vector<char>& fix, double s
       continue;
     }
     double lo = kEdge, hi = strip;  // cắt ở x ngẫu nhiên: mảnh trong đoạn bên phải vết cắt cũng dồn sang trái
-    const double xs = lo + rng_.uni() * (hi - lo);
+    double xs = lo + rng_.uni() * (hi - lo), hole[3];
+    if ((P_.void_ops & 8) && rng_.uni() < 0.5 && find_void(T, hole)) xs = hole[0];
     std::vector<Item> its = saved;
     for (size_t i = 0; i < its.size(); ++i) {
       const Box& b = T.geo[i].box;
@@ -688,7 +721,7 @@ double Searcher::shrink_window(Layout& T, const std::vector<char>& fix, double s
 // keeps the old layout if that fails.
 void Searcher::disrupt(Layout& T) {
   const std::vector<Item> saved = T.items;
-  const bool moved = swap_large(T) || disrupt_hotspot(T);
+  const bool moved = void_move(T) || swap_large(T) || disrupt_hotspot(T);
   if (moved && !separate(T)) T.rebuild(saved, T.strip);
 }
 
@@ -772,6 +805,156 @@ bool Searcher::ruin_band(Layout& T) {
   return true;
 }
 
+// Hốc trống lớn: gieo điểm ngẫu nhiên, giữ các điểm xa mảnh nhất rồi leo dốc; chọn ngẫu nhiên, thiên về hốc to.
+// out = tâm x, y và bán kính đường tròn trống.
+bool Searcher::find_void(const Layout& T, double out[3]) {
+  auto gap = [&](Vec c, double enough) {  // khoảng cách tới mảnh hoặc mép gần nhất; dừng sớm khi không hơn `enough`
+    double d = std::min(c.y, inst_.W - c.y);
+    if (!T.periodic) d = std::min({d, c.x, T.strip - c.x});
+    for (size_t i = 0; i < T.geo.size() && d > enough; ++i) {
+      const Placed& g = T.geo[i];
+      for (int side = T.periodic ? -1 : 0; side <= (T.periodic ? 1 : 0); ++side) {
+        const Vec q{c.x - side * T.strip, c.y};
+        if (q.x < g.box.x0 - d || q.x > g.box.x1 + d || q.y < g.box.y0 - d || q.y > g.box.y1 + d) continue;
+        if (g.circle) {
+          d = std::min(d, norm(q - Vec{0.5 * (g.box.x0 + g.box.x1), 0.5 * (g.box.y0 + g.box.y1)}) - g.r);
+          continue;
+        }
+        const Poly& pts = g.tmpl ? g.tmpl->pts : g.pts;
+        const Vec v = g.tmpl ? q - Vec{g.ox, g.oy} : q;
+        if (point_in_poly(v, pts)) return -1.0;
+        double d2 = d * d;
+        for (size_t a = 0, b = pts.size() - 1; a < pts.size(); b = a++) d2 = std::min(d2, point_seg_dist2(v, pts[b], pts[a]));
+        d = std::sqrt(d2);
+      }
+    }
+    return d;
+  };
+  constexpr size_t kKeep = 10;
+  std::vector<std::array<double, 3>> top;  // bán kính, x, y
+  for (int k = 0; k < 250; ++k) {
+    const Vec c{rng_.uni() * T.strip, rng_.uni() * inst_.W};
+    const double d = gap(c, top.size() < kKeep ? 0.0 : top.back()[0]);
+    if (d <= 0 || (top.size() >= kKeep && d <= top.back()[0])) continue;
+    if (top.size() >= kKeep) top.pop_back();
+    top.push_back({d, c.x, c.y});
+    std::sort(top.begin(), top.end(), std::greater<>());
+  }
+  if (top.empty()) return false;
+  for (auto& [r, x, y] : top)
+    for (double step = r; step > 0.1 * r;) {
+      const Vec c{x + step * rng_.normal(), y + step * rng_.normal()};
+      const double d = gap(c, r);
+      if (d > r) r = d, x = c.x, y = c.y;
+      else step *= 0.8;
+    }
+  std::sort(top.begin(), top.end(), std::greater<>());
+  const auto& [r, x, y] = top[std::min(top.size() - 1, static_cast<size_t>(1.5 * std::fabs(rng_.normal())))];
+  out[0] = T.periodic ? x - T.strip * std::floor(x / T.strip) : x;
+  out[1] = y;
+  out[2] = r;
+  return true;
+}
+
+// Thoát kẹt quanh một hốc lớn (không đụng mảnh khóa, giữ nguyên thứ tự mảnh): xem SearchParams::void_ops.
+bool Searcher::void_move(Layout& T) {
+  int ops[3], n_ops = 0;
+  for (int b : {1, 2, 4})
+    if (P_.void_ops & b) ops[n_ops++] = b;
+  double hole[3];
+  if (!n_ops || !find_void(T, hole)) return false;
+  const int op = ops[rng_.below(n_ops)];
+  const Vec c{hole[0], hole[1]};
+  std::vector<std::pair<double, int>> near;  // mảnh được dời, gần hốc trước (theo hộp bao, rồi tâm hộp)
+  for (int i = 0; i < static_cast<int>(T.items.size()); ++i) {
+    if (is_fixed(i)) continue;
+    const Box& b = T.geo[i].box;
+    double dx = c.x - 0.5 * (b.x0 + b.x1);
+    if (T.periodic) dx -= T.strip * std::round(dx / T.strip);
+    const double dy = c.y - 0.5 * (b.y0 + b.y1);
+    const double ex = std::max(0.0, std::fabs(dx) - 0.5 * (b.x1 - b.x0)), ey = std::max(0.0, std::fabs(dy) - 0.5 * (b.y1 - b.y0));
+    near.push_back({std::hypot(ex, ey) + 0.05 * std::hypot(dx, dy), i});
+  }
+  if (near.size() < 4) return false;
+  std::sort(near.begin(), near.end());
+  if (near[0].first > 3 * hole[2]) return false;  // hốc nằm giữa các mảnh khóa
+  std::vector<Item> its = T.items;
+  // Đặt mảnh i vào chỗ ít chồng nhất trong các vị trí có tâm hộp rơi vào `in`; R là bản vẽ để tính chồng.
+  auto put = [&](Layout& R, int self, int i, const Box& in, int tries) {
+    const PieceType& t = inst_.types[its[i].type];
+    double best_c = kInf;
+    for (int k = 0; k < tries && best_c > 0; ++k) {
+      Pose p{choose_angle(t), 0, 0};
+      transform_shape(t, p, cand_);
+      p.x = in.x0 + rng_.uni() * (in.x1 - in.x0) - 0.5 * (cand_.box.x0 + cand_.box.x1);
+      p.y = in.y0 + rng_.uni() * (in.y1 - in.y0) - 0.5 * (cand_.box.y0 + cand_.box.y1);
+      if (!fit_container(t, R, p, cand_)) continue;
+      ++st_.evals;
+      const double o = R.eval(self, cand_, best_c);
+      if (o < best_c) best_c = o, its[i].pose = p, best_g_ = cand_;
+    }
+    return best_c < kInf;
+  };
+  if (op == 1) {
+    std::vector<int> rm;
+    Box in{c.x, c.y, c.x, c.y};
+    const size_t want = std::min(near.size() - 1, 3 + rng_.below(5));
+    for (size_t k = 0; k < want; ++k) {
+      const int i = near[k].second;
+      const Box& b = T.geo[i].box;
+      rm.push_back(i);
+      const double cx = 0.5 * (b.x0 + b.x1), cy = 0.5 * (b.y0 + b.y1);
+      in = {std::min(in.x0, cx), std::min(in.y0, cy), std::max(in.x1, cx), std::max(in.y1, cy)};
+    }
+    std::sort(rm.begin(), rm.end(), [&](int a, int b) { return inst_.types[its[a].type].area > inst_.types[its[b].type].area; });
+    for (size_t k = 0; k + 1 < rm.size(); ++k)
+      if (rng_.uni() < 0.25) std::swap(rm[k], rm[k + 1]);
+    std::vector<Item> base;
+    for (int i = 0; i < static_cast<int>(its.size()); ++i)
+      if (std::find(rm.begin(), rm.end(), i) == rm.end()) base.push_back(its[i]);
+    Layout R(inst_, T.strip);
+    R.periodic = T.periodic;
+    R.rebuild(base, T.strip);
+    in = inflate(in, hole[2]);
+    for (int i : rm) {
+      if (!put(R, -1, i, in, 60)) return false;
+      R.add(its[i].type, its[i].pose, best_g_);
+    }
+  } else if (op == 2) {
+    int pick = -1;
+    double score = -1;
+    for (int k = 0; k < 8; ++k) {  // mảnh ở xa, bề hẹp vừa tầm hốc, ưu tiên mảnh đang chồng
+      const auto& [d, i] = near[near.size() / 4 + rng_.below(near.size() - near.size() / 4)];
+      const Box& b = T.geo[i].box;
+      const double thin = std::min(b.x1 - b.x0, b.y1 - b.y0);
+      if (thin > 6 * hole[2]) continue;
+      const double s = inst_.types[its[i].type].area * (T.colliding(i) ? 3.0 : 1.0);
+      if (s > score) score = s, pick = i;
+    }
+    if (pick < 0 || !put(T, pick, pick, inflate(Box{c.x, c.y, c.x, c.y}, hole[2]), 40)) return false;
+  } else {
+    int a = -1, b = -1;
+    for (int k = 0; k < 30 && b < 0; ++k) {
+      a = near[rng_.below(std::min<size_t>(5, near.size()))].second;
+      const int j = near[rng_.below(near.size())].second;
+      const double q = inst_.types[its[j].type].area / inst_.types[its[a].type].area;
+      if (q > 1.02 && q < 2.0) b = j;
+    }
+    if (b < 0) return false;
+    auto mid = [&](int i) {
+      const Box& x = T.geo[i].box;
+      return Vec{0.5 * (x.x0 + x.x1), 0.5 * (x.y0 + x.y1)};
+    };
+    const Vec ca = mid(a), cb = mid(b);
+    // mảnh lớn hơn lệch về phía hốc
+    if (!put(T, b, b, Box{std::min(ca.x, c.x), std::min(ca.y, c.y), std::max(ca.x, c.x), std::max(ca.y, c.y)}, 20) ||
+        !put(T, a, a, inflate(Box{cb.x, cb.y, cb.x, cb.y}, 10.0), 10))
+      return false;
+  }
+  T.rebuild(its, T.strip);
+  return true;
+}
+
 // sparrow's exploration: instead of going back to the last feasible length, stays at the length the
 // separation failed at. Keeps a diverse pool of near-feasible layouts and restarts from one of the
 // least overlapping (index |N(0,1)| in overlap order) after swapping large items or ruining a hotspot.
@@ -782,9 +965,10 @@ bool Searcher::persist(Layout& T) {
     const size_t k = std::min(pool.size() - 1, static_cast<size_t>(std::fabs(rng_.normal())));
     T.rebuild(pool[k].second, T.strip);
     bool moved = false;
-    if (P_.ruin_lns && (r % 3 == 2)) moved = ruin_band(T);
+    if (r % 2 == 1) moved = void_move(T);
+    if (!moved && P_.ruin_lns && (r % 3 == 2)) moved = ruin_band(T);
     if (!moved) {
-      moved = (r % 3 == 2) ? (disrupt_hotspot(T) || swap_large(T)) : (swap_large(T) || disrupt_hotspot(T));
+      moved = (r % 3 == 2 || (P_.void_ops & 16)) ? (disrupt_hotspot(T) || swap_large(T)) : (swap_large(T) || disrupt_hotspot(T));
       if (!moved) disrupt_hotspot(T);
     }
     if (separate(T)) return true;
@@ -1140,4 +1324,180 @@ void Searcher::continue_strip(Layout& L, TileShared* coop) {
     if (nen(L, dl_) && coop) coop->offer(L.strip, L.items);
     if (!P_.nen || L.strip <= strip_floor(L) + 1e-6) break;
   }
+}
+
+// Đổi chỗ hai mảnh khác loại nhưng cỡ gần nhau (cùng một chi tiết ở hai cỡ, hay hai chi tiết giống nhau): chồng ít nên dễ gỡ.
+bool Searcher::swap_near(Layout& T) {
+  const int n = static_cast<int>(T.items.size());
+  if (n < 2) return false;
+  int bi = -1, bj = -1;
+  double best = 0.35;
+  const int i = static_cast<int>(rng_.below(n));
+  const Box& a = T.geo[i].box;
+  const double aw = a.x1 - a.x0, ah = a.y1 - a.y0;
+  for (int k = 0; k < 12; ++k) {
+    const int j = static_cast<int>(rng_.below(n));
+    if (T.items[i].type == T.items[j].type) continue;
+    const Box& b = T.geo[j].box;
+    const double d = (std::fabs(aw - (b.x1 - b.x0)) + std::fabs(ah - (b.y1 - b.y0))) / (aw + ah);
+    if (d < best) best = d, bi = i, bj = j;
+  }
+  if (bi < 0) return false;
+  std::vector<Item> its = T.items;
+  // Đặt tâm hộp của mảnh này vào tâm hộp của mảnh kia, giữ góc riêng của từng mảnh.
+  auto center = [&](int k) {
+    const Box& b = T.geo[k].box;
+    return Vec{0.5 * (b.x0 + b.x1), 0.5 * (b.y0 + b.y1)};
+  };
+  const Vec d = center(bj) - center(bi);
+  its[bi].pose.x += d.x, its[bi].pose.y += d.y;
+  its[bj].pose.x -= d.x, its[bj].pose.y -= d.y;
+  if (!fit_container(inst_.types[its[bi].type], T, its[bi].pose, cand_) ||
+      !fit_container(inst_.types[its[bj].type], T, its[bj].pose, cand_))
+    return false;
+  T.rebuild(its, T.strip);
+  return true;
+}
+
+// Gỡ chồng / nén bằng QP, chỉ cho các mảnh quanh chỗ vừa đổi so với `before` được tự do; bên trái đứng yên, bên phải dồn nguyên khối.
+bool Searcher::local_qp(Layout& L, const std::vector<Item>& before, double len, double limit, int max_it) {
+  const size_t n = L.items.size();
+  const double dS = L.strip - len;
+  double lo = kInf, hi = -kInf, left_max = -kInf, right_min = kInf, size = 0;
+  std::vector<double> cx(n);
+  for (size_t i = 0; i < n; ++i) {
+    const Box& b = L.geo[i].box;
+    cx[i] = 0.5 * (b.x0 + b.x1);
+    const double dx = L.items[i].pose.x - before[i].pose.x, dy = L.items[i].pose.y - before[i].pose.y;
+    const bool turned = L.items[i].pose.th != before[i].pose.th || std::fabs(dy) > 1e-9;
+    const bool still = !turned && std::fabs(dx) < 1e-9, slid = !turned && std::fabs(dx - dS) < 1e-9;
+    if ((!still && !slid) || L.colliding(static_cast<int>(i))) {
+      lo = std::min(lo, std::min(b.x0, b.x0 - dx));
+      hi = std::max(hi, std::max(b.x1, b.x1 - dx));
+      size = std::max(size, b.x1 - b.x0);
+    } else if (still) {
+      left_max = std::max(left_max, cx[i]);
+    } else {
+      right_min = std::min(right_min, cx[i]);
+    }
+  }
+  if (std::fabs(dS) > 1e-9 && right_min < kInf && left_max > -kInf) {
+    lo = std::min({lo, left_max, right_min});
+    hi = std::max({hi, left_max, right_min});
+  }
+  if (lo > hi) return L.n_pairs() == 0 && L.strip < limit;
+  const double m = std::max(150.0, 0.6 * size);
+  lo -= m;
+  hi += m;
+  fixed_.assign(n, 0);
+  size_t free = 0;
+  for (size_t i = 0; i < n; ++i) {
+    if (cx[i] < lo) fixed_[i] = 1;
+    else if (cx[i] > hi) fixed_[i] = 2;
+    else ++free;
+  }
+  const bool part = free < n;
+  if (!part) fixed_.clear();
+  window_ = part;
+  bool ok;
+  if (L.n_pairs() > 0) ok = nen(L, dl_, limit, max_it);
+  else nen(L, dl_, 0, max_it), ok = L.strip < limit;
+  window_ = false;
+  fixed_.clear();
+  return ok && L.n_pairs() == 0;
+}
+
+void Searcher::anneal_strip(Layout& L, TileShared* coop) {
+  using Clock = std::chrono::steady_clock;
+  const auto start = Clock::now();
+  const double span = std::max(1e-3, std::chrono::duration<double>(dl_.t - start).count());
+  const double T0 = P_.luyen;  // mm
+  L.pin_tilt = true;
+  std::vector<Item> best = L.items;
+  double best_len = L.strip;
+  if (coop) coop->offer(L.strip, L.items);
+  const SearchParams keep = P_;
+  constexpr int kOps = 6;
+  long long tried[kOps] = {}, took[kOps] = {}, better[kOps] = {};
+  double cost[kOps] = {}, part[4] = {};
+  long long np_cnt[2][16] = {};
+  P_.nen = std::max(P_.nen, 2);
+  P_.sep_no_improve = keep.luyen_ni;
+  P_.sep_strikes = 1;
+  P_.nen_wait = 1 << 30;
+  in_anneal_ = true;
+  auto last = start;
+  while (!dl_.expired()) {
+    const double done = std::chrono::duration<double>(last - start).count() / span;
+    const double temp = T0 * std::pow(keep.luyen_cuoi, std::min(1.0, done));
+    const std::vector<Item> saved = L.items;
+    const double len = L.strip;
+    const int op = static_cast<int>(rng_.below(kOps));
+    bool moved = false;
+    if (op == 0) {
+      squeeze(L, std::max(strip_floor(L), len - (0.5 + 3.5 * rng_.uni())));
+      moved = true;
+    } else if (op == 1) {
+      moved = swap_near(L);
+    } else if (op == 2) {
+      moved = swap_large(L);
+    } else {
+      P_.void_ops = op == 3 ? 1 : op == 4 ? 2 : 4;
+      moved = void_move(L);
+      P_.void_ops = keep.void_ops;
+    }
+    const double limit = std::min(len - temp * std::log(std::max(1e-12, rng_.uni())), best_len + 6 * temp);
+    bool ok = false;
+    if (moved) {
+      if (P_.luyen_qp) {
+        const auto t1 = Clock::now();
+        separate(L);
+        const auto t2 = Clock::now();
+        const int np = L.n_pairs();
+        if (np > 0) ok = local_qp(L, saved, len, limit, P_.luyen_it);
+        else ok = P_.luyen_it0 <= 0 ? L.strip < limit : local_qp(L, saved, len, limit, P_.luyen_it0);
+        const auto t3 = Clock::now();
+        part[0] += std::chrono::duration<double>(t1 - last).count();
+        part[1] += std::chrono::duration<double>(t2 - t1).count();
+        part[ok ? 2 : 3] += std::chrono::duration<double>(t3 - t2).count();
+        ++np_cnt[ok][std::min(np, 15)];
+      } else {
+        nen_limit_ = limit;
+        ok = separate(L);
+        nen_limit_ = 0;
+        if (ok && L.strip >= len - 1e-9) nen(L, dl_);
+      }
+      ok = ok && L.strip < limit;
+      if (ok && P_.luyen_qp && L.strip < best_len - 1e-3) nen(L, dl_, 0, P_.luyen_kl);
+    }
+    const auto now = Clock::now();
+    cost[op] += std::chrono::duration<double>(now - last).count();
+    last = now;
+    ++tried[op];
+    if (!ok) {
+      L.rebuild(saved, len);
+      continue;
+    }
+    ++took[op];
+    if (L.strip < best_len - 1e-3) {
+      best_len = L.strip;
+      best = L.items;
+      ++better[op];
+      if (coop) coop->offer(best_len, best);
+    }
+  }
+  P_ = keep;
+  in_anneal_ = false;
+  if (P_.trace) {
+    std::fprintf(stderr, "  luyen: xao %.2f, go %.2f, qp duoc %.2f, qp hong %.2f\n", part[0], part[1], part[2], part[3]);
+    for (int o = 0; o < 2; ++o) {
+      std::fprintf(stderr, "  so cap chong %s:", o ? "duoc" : "hong");
+      for (long long v : np_cnt[o]) std::fprintf(stderr, " %lld", v);
+      std::fprintf(stderr, "\n");
+    }
+  }
+  if (P_.trace)
+    for (int k = 0; k < kOps; ++k)
+      std::fprintf(stderr, "  luyen %d: thu %lld, nhan %lld, ky luc %lld, %.2fs\n", k, tried[k], took[k], better[k], cost[k]);
+  L.rebuild(best, best_len);
 }
