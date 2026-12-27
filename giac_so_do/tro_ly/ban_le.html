@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Đặt may</title>
+  <link rel="stylesheet" href="/static/style.css" />
+  <link rel="stylesheet" href="/tro-ly/ban_le.css" />
+</head>
+<body class="bl">
+  <header class="bl-dau">
+    <div class="bl-rong">
+      <strong>Đặt may</strong>
+      <nav aria-label="Trang khác"><a href="/">Đổi vai trò</a></nav>
+    </div>
+  </header>
+
+  <main class="bl-rong bl-khung">
+    <div class="bl-trai">
+      <div class="bl-mo" id="mo-dau">
+        <h1>May một đợt hàng hết bao nhiêu tiền?</h1>
+        <p>Chọn mẫu, nhập số lượng, chọn vải là thấy ngay tiền vải. Gửi yêu cầu thì các xưởng báo giá trọn gói cho bạn chọn.</p>
+      </div>
+
+      <section class="the ai" id="ai" aria-labelledby="ai-ten">
+        <h2 id="ai-ten">Không biết điền chỗ nào? Nói với trợ lý AI</h2>
+        <form id="ai-form">
+          <label for="ai-cau" class="an">Bạn cần gì</label>
+          <textarea id="ai-cau" rows="2" maxlength="500" placeholder="Ví dụ: làm 100 quần dài, M với L nhiều gấp đôi S, XL, vải dày dày, có thêu logo"></textarea>
+          <button class="nut chinh" id="ai-gui">Điền giúp mình</button>
+        </form>
+        <p class="nho" id="ai-ghi">Bạn đang nói chuyện với máy. Trợ lý chỉ đề nghị, bạn bấm Đồng ý thì các ô mới đổi.</p>
+        <div id="ai-goi-y" class="goi-y" role="group" aria-label="Câu gợi ý"></div>
+        <div id="ai-ra" aria-live="polite"></div>
+      </section>
+
+      <section class="the" aria-labelledby="b1">
+        <h2 id="b1"><span class="so">1</span>Bạn muốn may gì?</h2>
+        <div class="luoi-rap" id="rap" role="radiogroup" aria-labelledby="b1"></div>
+        <p class="nho">Hình là các miếng rập của một cái, cỡ M. Rập bạn tải lên chỉ giữ tạm trong bộ nhớ máy chủ để tính.</p>
+        <p class="loi" id="rap-loi" role="alert" hidden></p>
+      </section>
+
+      <section class="the" aria-labelledby="b2">
+        <h2 id="b2"><span class="so">2</span>Mỗi cỡ bao nhiêu cái?</h2>
+        <div class="hang" id="co"></div>
+        <div class="hang chia">
+          <label>Chỉ biết tổng số? <input id="tong" inputmode="numeric" autocomplete="off" placeholder="100" /></label>
+          <button type="button" class="nut" id="chia-deu">Chia đều các cỡ</button>
+          <label>Cần xong trong (ngày) <input id="so_ngay" inputmode="numeric" autocomplete="off" placeholder="không gấp" /></label>
+          <span class="nho" id="co-tong" aria-live="polite"></span>
+        </div>
+      </section>
+
+      <section class="the" aria-labelledby="b3">
+        <h2 id="b3"><span class="so">3</span>Dùng vải gì?</h2>
+        <div class="luoi-vai" id="vai" role="radiogroup" aria-labelledby="b3"></div>
+        <div class="chat-vai" id="chat-vai" aria-live="polite" hidden></div>
+        <label class="tich"><input type="checkbox" id="co_chieu" /> <span>Vải có hình in chỉ theo một chiều<span class="nho">Phải xếp mọi miếng cùng chiều nên thường tốn vải hơn.</span></span></label>
+        <p class="nho" id="vai-ghi"></p>
+      </section>
+
+      <section class="the" aria-labelledby="b4">
+        <h2 id="b4"><span class="so">4</span>Dặn thêm xưởng</h2>
+        <label for="ghi_chu" class="an">Lời dặn cho xưởng</label>
+        <textarea id="ghi_chu" rows="2" maxlength="300" placeholder="Không bắt buộc. Ví dụ: thêu logo ngực trái, mình có sẵn vải, muốn khoảng 100.000 đ một cái"></textarea>
+      </section>
+    </div>
+
+    <aside class="bl-phai" aria-labelledby="kq-ten">
+      <section class="the kq" id="kq">
+        <h2 id="kq-ten">Tiền vải</h2>
+        <div id="kq-than" aria-live="polite"></div>
+        <a href="#gui" class="nut chinh to" id="toi-gui" hidden>Hỏi giá trọn gói từ xưởng</a>
+        <button type="button" class="nut to" id="tinh" hidden>Xếp thử lên vải</button>
+        <p class="loi" id="kq-loi" role="alert" hidden></p>
+      </section>
+    </aside>
+
+    <div class="bl-duoi">
+      <section class="the" id="gui" hidden aria-labelledby="gui-ten">
+        <h2 id="gui-ten">Hỏi giá xưởng may</h2>
+        <form id="gui-form">
+          <label>Tên của bạn <input name="ten" autocomplete="name" maxlength="60" required /></label>
+          <label>Số điện thoại hoặc email <input name="lien_he" autocomplete="tel" maxlength="80" required /></label>
+          <label class="tich"><input type="checkbox" name="dong_y" required /> <span>Mình đồng ý cho các xưởng xem rập, số lượng, loại vải và lời dặn. Tên và liên hệ chỉ mở cho xưởng mình chọn.</span></label>
+          <button class="nut chinh">Gửi cho các xưởng</button>
+          <p class="loi" role="alert" hidden></p>
+        </form>
+        <p class="nho">Bản thử: chưa có xưởng thật tham gia.</p>
+      </section>
+      <section class="the" id="nhan" hidden aria-labelledby="nhan-ten">
+        <h2 id="nhan-ten">Yêu cầu đã gửi</h2>
+        <div id="nhan-than" aria-live="polite"></div>
+      </section>
+    </div>
+  </main>
+  <div class="bl-day"><span id="day-gia">Chưa đủ thông tin</span><button type="button" class="nut chinh" id="day-nut" hidden>Xem tiền vải</button></div>
+  <script src="/tro-ly/ban_le_chung.js"></script>
+  <script src="/tro-ly/hinh_vai.js"></script>
+  <script src="/tro-ly/ban_le.js"></script>
+</body>
+</html>

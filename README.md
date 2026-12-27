@@ -3,13 +3,26 @@
 Bài dự thi Vòng Chung kết IT Hackathon 2026. Web app đọc file đề JSON (khổ vải, đơn hàng, rập từng cỡ), tự phối cỡ thành các sơ đồ,
 tính số lớp và số bàn trải, rồi xếp chi tiết lên vải sao cho tốn ít vải nhất. Phần tính toán chạy ngay trên máy, không cần mạng.
 
+## Link demo
+
+| | |
+|---|---|
+| **Web chạy thử** | **<https://rating-wilderness-exhibit-likely.trycloudflare.com>** |
+| **Video demo** (1 phút 44 giây) | <https://drive.google.com/file/d/14nFhieD3RSZFWb6t-C1YqHawJAOKzeLn/view> |
+| **Slide** (12 trang) | [tai_lieu/slide.pdf](tai_lieu/slide.pdf) |
+
+Web không cần mật khẩu. Chọn "Người làm rập, làm sơ đồ" để xếp sơ đồ từ file đề và hỏi trợ lý AI. Máy chủ này thuê tạm cho ngày thi, nên đừng nhập số điện thoại
+hay thông tin khách thật. Link không mở được thì chạy trên máy theo mục [Cài đặt và chạy](#cài-đặt-và-chạy).
+
 ![Kết quả đơn 44720: 8 chỉ tiêu, bốn phương án và hình sơ đồ](tai_lieu/web_so_do.png)
 
-**Mục lục:** [Thành viên](#thành-viên) · [Cài đặt và chạy](#cài-đặt-và-chạy) · [Dùng web](#dùng-web) · [Đối chiếu với đề](#đối-chiếu-với-đề) · [Kết quả đo](#kết-quả-đo) ·
-[Cách làm](#cách-làm) · [Báo giá và kiểm định](#báo-giá-và-kiểm-định) · [Quyền của người dùng](#phần-tự-động-và-quyền-quyết-định-của-người-dùng) ·
+**Mục lục:** [Link demo](#link-demo) · [Thành viên](#thành-viên) · [Cài đặt và chạy](#cài-đặt-và-chạy) · [Dùng web](#dùng-web) · [Đối chiếu với đề](#đối-chiếu-với-đề) · [Kết quả đo](#kết-quả-đo) ·
+[Cách làm](#cách-làm) · [Báo giá và kiểm định](#báo-giá-và-kiểm-định) · [Trợ lý AI](#trợ-lý-ai-và-trang-cho-khách-cho-xưởng) · [Quyền của người dùng](#phần-tự-động-và-quyền-quyết-định-của-người-dùng) ·
 [Cấu trúc](#cấu-trúc) · [Kiểm thử](#kiểm-thử) · [Nguồn mã](#phần-kế-thừa-và-phần-mới)
 
 ## Thành viên
+
+Nhóm **KenKyuusha**.
 
 | TT | Họ và tên | MSSV | Trường | Vai trò |
 |---|---|---|---|---|
@@ -154,9 +167,23 @@ Mọi kế hoạch trong bảng đều qua bộ kiểm.
 
 ![Kiểm định file kết quả theo các điều kiện của đề](tai_lieu/web_kiem_dinh.png)
 
+## Trợ lý AI và trang cho khách, cho xưởng
+
+Gói `giac_so_do/tro_ly/` chạy cùng web, không sửa tệp nào của web. Dùng lệnh này thay cho `chay_demo.sh`, sau khi đã dựng lõi:
+
+```bash
+cd giac_so_do && uv run python -m tro_ly.may_chu --port 8765
+```
+
+- Khung chat giải thích kết quả đang mở. Mỗi con số trong câu trả lời được máy dò lại với số liệu gốc; không khớp thì phải viết lại.
+- Trang đặt may cho khách lẻ: AI điền hộ từ lời kể của khách, khách bấm Đồng ý thì mới có hiệu lực.
+- Mô hình là Muse Glimmer 1.5 30B (Apache 2.0), chạy trên máy của đội, cần card NVIDIA từ 16 GB. Không có thì phần AI tự tắt, web vẫn chạy đủ.
+
+Yêu cầu máy, cách cài mô hình và biến môi trường: [giac_so_do/tro_ly/README.md](giac_so_do/tro_ly/README.md).
+
 ## Phần tự động và quyền quyết định của người dùng
 
-- Sản phẩm không gọi dịch vụ AI nào. Kế hoạch và sơ đồ do thuật toán tối ưu tính; phần mềm không chứng minh đó là cách tốt nhất.
+- Sản phẩm không gọi dịch vụ AI bên ngoài nào. Trợ lý AI chỉ giải thích và điền hộ biểu mẫu, không tham gia xếp mảnh. Kế hoạch và sơ đồ do thuật toán tối ưu tính; phần mềm không chứng minh đó là cách tốt nhất.
 - Để chọn sơ đồ đáng giác thử, phần mềm đoán chiều dài bằng mô hình cây LightGBM (`ke_hoach/doan_dai.json`, đội tự huấn luyện trước cuộc thi) và
   hồi quy Ridge học từ các sơ đồ vừa giác trong chính lượt chạy. Hai mô hình chỉ chọn thứ để thử, không quyết định kết quả. Chiều dài và hiệu suất trong kết quả là số đo từ sơ đồ đã giác, không phải số ước lượng.
 - Ô giới hạn để trống được điền bằng giá trị phần mềm đề xuất. Người dùng nhập đè được cả ba ô.
@@ -178,6 +205,7 @@ Mọi kế hoạch trong bảng đều qua bộ kiểm.
 giac_so_do/
   giac/              đọc đề, ghép phương án, báo giá, gọi lõi giác, kiểm, xuất file
   web/               web demo: app.py, chung_ket.py (máy chủ, API), static/ (giao diện)
+  tro_ly/            trợ lý AI, trang đặt may cho khách, trang xưởng, trang kết quả thử
   scripts/           chay_demo.sh, kiem_giay_phep.py
   tests/             test của giac/ và web/
 chung_ket/           bộ lập kế hoạch cả đơn mà web dùng, cũng chạy được từ dòng lệnh
@@ -198,7 +226,7 @@ Test của web, chạy từ thư mục gốc sau khi đã `uv sync`:
 ```bash
 sh solver_cpp/build.sh
 cd giac_so_do
-.venv/bin/python -m unittest discover -s tests      # 475 ca, khoảng 10 phút
+.venv/bin/python -m unittest discover -s tests      # 519 ca, khoảng 10 phút
 ```
 
 Test của bộ lập kế hoạch, cần môi trường và thư mục `data/` như trong [chung_ket/README.md](chung_ket/README.md):
@@ -218,6 +246,6 @@ Sản phẩm phát triển tiếp từ mã đội đã công khai ngày 25/12/20
 Làm mới trong giờ thi: đọc đề chung kết, đề xuất giới hạn, nối ba chế độ hướng và góc riêng của đề vào bộ giác có sẵn,
 cho chi tiết chạm nhau hoặc cách nhau một khe do người dùng đặt, tự bớt số bộ khi sơ đồ không vừa bàn cắt, tự thêm sơ đồ một bộ khi chưa ghép đủ đơn,
 bộ lập kế hoạch cả đơn, bước ép sơ đồ bằng luyện kim, tối ưu xem được trực tiếp, các phương án có đặc trưng riêng, báo giá và đánh đổi, kiểm định file kết quả, tự tìm chỗ khi xoay mảnh, xem hình chi tiết đầu vào,
-giác một sơ đồ theo tỷ lệ, bảng chỉ tiêu, xuất file kết quả, lịch sử sửa tay và giao diện tương ứng.
+giác một sơ đồ theo tỷ lệ, bảng chỉ tiêu, xuất file kết quả, lịch sử sửa tay, trợ lý AI cùng trang đặt may và giao diện tương ứng.
 
 Nguồn, commit và lệnh xem từng dòng khác nhau: [MA_CO_SAN.md](MA_CO_SAN.md). Công cụ AI: [AI_USAGE.md](AI_USAGE.md).

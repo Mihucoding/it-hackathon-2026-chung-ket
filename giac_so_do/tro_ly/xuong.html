@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Xưởng may</title>
+  <link rel="stylesheet" href="/static/style.css" />
+  <link rel="stylesheet" href="/tro-ly/ban_le.css" />
+</head>
+<body class="bl">
+  <header class="bl-dau">
+    <div class="bl-rong">
+      <strong>Xưởng may</strong>
+      <nav aria-label="Trang khác"><a href="/">Đổi vai trò</a></nav>
+    </div>
+  </header>
+  <main class="bl-rong xuong">
+    <section class="the ma-xuong" id="vao" hidden aria-labelledby="vao-ten">
+      <h1 id="vao-ten">Nhập mã xưởng</h1>
+      <p>Trang này sửa giá và xem đơn của khách nên chỉ dành cho xưởng.</p>
+      <form id="vao-form">
+        <label>Mã xưởng <input name="ma" autocomplete="off" autocapitalize="off" required /></label>
+        <button class="nut chinh">Vào</button>
+        <p class="loi" role="alert" hidden></p>
+      </form>
+    </section>
+
+    <div id="trong" hidden>
+      <div class="bl-tab" role="tablist" aria-label="Phần của xưởng">
+        <button type="button" role="tab" id="tab-don" aria-controls="phan-don" aria-selected="true">Đơn của khách</button>
+        <button type="button" role="tab" id="tab-vai" aria-controls="phan-vai" aria-selected="false" tabindex="-1">Vải và giá</button>
+      </div>
+
+      <section id="phan-don" role="tabpanel" aria-labelledby="tab-don">
+        <div class="bl-mo">
+          <h1>Đơn của khách</h1>
+          <p>Khách gửi yêu cầu ở trang Đặt may thì đơn tự hiện ở đây. Khách gọi điện, nhắn tin hay tới tận xưởng thì bạn bấm Nhập đơn.</p>
+        </div>
+        <div class="hang loc">
+          <div class="goi-y" id="loc" role="group" aria-label="Lọc đơn"></div>
+          <div class="hang"><a class="nut chinh" href="/xuong/nhap-don">Nhập đơn</a><button type="button" class="nut" id="mau"></button><button type="button" class="nut" id="lam-moi">Tải lại danh sách</button></div>
+        </div>
+        <p class="loi" id="loi" role="alert" hidden></p>
+        <div id="ds" class="ds" aria-live="polite"></div>
+      </section>
+
+      <section id="phan-vai" role="tabpanel" aria-labelledby="tab-vai" hidden>
+        <div class="bl-mo">
+          <h1>Vải và giá</h1>
+          <p>Khách chỉ chọn được các loại vải bạn đang bật ở đây. Tiền vải khách thấy bằng số mét cần dùng nhân với giá bạn đặt.</p>
+        </div>
+        <form id="gia-vai-form" class="the">
+          <h2>Vải xưởng có</h2>
+          <fieldset><legend>Xem thử giá với mẫu</legend><div class="chon-mau" id="chon-mau"></div></fieldset>
+          <p class="nho" id="gia-ghi"></p>
+          <div class="luoi-gia" id="gia-vai"></div>
+          <div class="hang luu"><button class="nut chinh">Lưu bảng vải</button><span id="gia-vai-xong" role="status"></span></div>
+          <p class="loi" role="alert" hidden></p>
+        </form>
+        <form id="gia-rieng-form" class="the">
+          <h2>Công, phụ liệu và lời</h2>
+          <p>Chỉ bạn thấy. Phần mềm cộng các số này với tiền vải để gợi ý sẵn giá báo cho từng đơn. Số được lưu ngay trên trình duyệt này.</p>
+          <div class="hang" id="gia-rieng"></div>
+          <div class="hang"><button type="button" class="nut" id="so-mau">Điền số mẫu để thử</button><span class="nho">Số mẫu do nhóm đặt để tập, không phải giá thị trường.</span></div>
+          <p class="nhac" id="vi-du" aria-live="polite"></p>
+        </form>
+      </section>
+    </div>
+  </main>
+  <script src="/tro-ly/ban_le_chung.js"></script>
+  <script src="/tro-ly/hinh_vai.js"></script>
+  <script src="/tro-ly/xuong.js"></script>
+</body>
+</html>

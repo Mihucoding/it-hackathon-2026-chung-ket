@@ -45,6 +45,9 @@ git diff --diff-filter=AM d39d7cd61c305ce974a7907602c0c42271d5624d HEAD -- giac_
 | shapely | từ 2.0 | BSD-3-Clause | Bộ kiểm độc lập của `chung_ket/` (`app/check.py`) |
 | pytest, pytest-xdist | từ 8, từ 3 | MIT | Chạy test của `chung_ket/` |
 | numpy | 2.5.5 | BSD-3-Clause | Ước lượng hiệu suất sơ đồ chưa giác (`giac/uoc_tinh.py`); đi kèm hai gói trên |
+| Muse Glimmer (mô hình ngôn ngữ, GGUF Q4_K_XL, bản nén của Unsloth) | 1.5 30B | Apache-2.0 | Trợ lý AI ở `giac_so_do/tro_ly/`, chạy trên máy của đội; không kèm trong repo, không có thì web vẫn chạy đủ |
+| llama.cpp | 13636 | MIT | Chạy mô hình trên |
+| cloudflared | bản mới nhất lúc cài | Apache-2.0 | Tạo link demo; chạy trên máy thì không cần |
 
 Các gói kéo theo và giấy phép từng gói: [giac_so_do/GIAY_PHEP.md](giac_so_do/GIAY_PHEP.md). Lõi C++ chỉ dùng thư viện chuẩn và `pthread`. Hai cách tìm kiếm trong lõi C++
 viết lại theo ý tưởng của Sparrow (MIT), không chép mã.
