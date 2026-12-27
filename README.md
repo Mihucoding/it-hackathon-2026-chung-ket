@@ -3,66 +3,147 @@
 Bài dự thi Vòng Chung kết IT Hackathon 2026. Web app đọc file đề JSON (khổ vải, đơn hàng, rập từng cỡ), tự phối cỡ thành các sơ đồ,
 tính số lớp và số bàn trải, rồi xếp chi tiết lên vải sao cho tốn ít vải nhất. Phần tính toán chạy ngay trên máy, không cần mạng.
 
-## Chạy thử
+![Kết quả đơn 44720: 8 chỉ tiêu, bốn phương án và hình sơ đồ](tai_lieu/web_so_do.png)
 
-Cần `g++` hoặc `clang++`, và [`uv`](https://docs.astral.sh/uv/) (tự tải Python 3.13). Lần đầu cần mạng để tải thư viện.
+**Mục lục:** [Cài đặt và chạy](#cài-đặt-và-chạy) · [Dùng web](#dùng-web) · [Đối chiếu với đề](#đối-chiếu-với-đề) · [Kết quả đo](#kết-quả-đo) ·
+[Cách làm](#cách-làm) · [Báo giá và kiểm định](#báo-giá-và-kiểm-định) · [Quyền của người dùng](#phần-tự-động-và-quyền-quyết-định-của-người-dùng) ·
+[Cấu trúc](#cấu-trúc) · [Kiểm thử](#kiểm-thử) · [Nguồn mã](#phần-kế-thừa-và-phần-mới)
+
+## Cài đặt và chạy
+
+Cần Linux hoặc macOS (trên Windows dùng WSL), `git`, `g++` hoặc `clang++`, và [`uv`](https://docs.astral.sh/uv/) (tự tải Python 3.13).
+Lần đầu cần mạng để tải thư viện, sau đó chạy không cần mạng.
 
 ```bash
-cd giac_so_do
+git clone https://github.com/Mihucoding/it-hackathon-2026-chung-ket.git
+cd it-hackathon-2026-chung-ket/giac_so_do
 uv sync                      # cài thư viện
+git clone https://github.com/miqua2308/dataset-FinalHackathon.git du_lieu_de   # nên có: 11 file đề của Ban Tổ chức
 sh scripts/chay_demo.sh      # biên dịch lõi C++ nếu chưa có hoặc cũ hơn mã nguồn, rồi mở web
 ```
 
-Mở http://127.0.0.1:8765, chọn file đề `.json` và bấm **Chạy chia đơn & giác**. Đổi cổng: `PORT=9000 sh scripts/chay_demo.sh`.
+Mở http://127.0.0.1:8765. Đổi cổng: `PORT=9000 sh scripts/chay_demo.sh`. Dừng: `Ctrl+C`.
 
-Để có sẵn 11 file đề của Ban Tổ chức, chạy một lần trong `giac_so_do/`:
+Có thư mục `du_lieu_de/` thì web mở sẵn file đầu tiên, điền sẵn các giới hạn và hiện danh sách để đổi đề. Thư mục này không đưa lên repo.
+
+**Nên làm thêm trên CPU x86 có AVX2** (cần `g++`, khoảng 2 phút, chạy từ thư mục gốc của repo):
 
 ```bash
-git clone https://github.com/miqua2308/dataset-FinalHackathon.git du_lieu_de
+sh chung_ket/build.sh
 ```
 
-Web sẽ mở sẵn file đầu tiên, điền sẵn các giới hạn và hiện danh sách để đổi đề. Thư mục này không đưa lên repo.
+Lệnh này tạo bản lõi nhanh hơn và lõi thứ hai `nester`; web tự dùng cả hai khi thấy có. Kéo mã mới về thì phải chạy lại lệnh này, vì
+`chay_demo.sh` chỉ tự biên dịch lại bản lõi thường. Máy không có AVX2 (ví dụ Mac chip M) bỏ qua bước này, web vẫn chạy đủ chức năng.
 
-Sửa mã C++ hoặc kéo mã mới về thì `chay_demo.sh` tự biên dịch lại. Muốn biên dịch riêng, đứng ở thư mục gốc của repo và chạy `sh solver_cpp/build.sh`.
+### Lỗi hay gặp
+
+| Hiện tượng | Cách xử lý |
+|---|---|
+| `chưa có môi trường Python` | Chạy `uv sync` trong `giac_so_do/` |
+| `lõi giác cũ hơn mã nguồn` | Chạy lại `sh chung_ket/build.sh` từ thư mục gốc |
+| Cổng 8765 đang bận | `PORT=9000 sh scripts/chay_demo.sh` |
+| Danh sách **Đề có sẵn** trống | Chưa tải đề vào `giac_so_do/du_lieu_de/`; vẫn mở được file `.json` bất kỳ từ máy |
+
+## Dùng web
+
+1. Chọn đề trong **Đề có sẵn** hoặc mở file `.json`. Bấm **Xem hình chi tiết** nếu muốn xem rập trước.
+2. Chọn **Chiều hướng**: Tất cả 1 chiều, Mỗi bộ 1 chiều (mặc định) hoặc Tự do (xoay 180°). Ở Tự do, đặt được góc riêng cho từng chi tiết.
+3. Sửa số lớp tối đa, số bộ tối đa, chiều dài bàn cắt nếu cần; ô để trống thì phần mềm tự đề xuất.
+4. Bấm **Chạy chia đơn & giác**. Mét vải giảm dần trên màn hình; **Đủ rồi, lấy bản này** dừng sớm và giữ bản tốt nhất đang có.
+5. So **Các phương án**, bấm vào một bản để xem hình từng sơ đồ và 8 chỉ tiêu.
+6. Kéo, xoay, khóa mảnh hoặc **Giác phần còn lại** nếu muốn chỉnh tay.
+7. **File kết quả nộp** xuất file JSON theo mẫu của đề, **Xuất báo cáo SX** xuất báo cáo Cutting Plan.
+
+**Thời gian tính** = giây tính mỗi sơ đồ × số lượt tính. Mặc định 6 × 18 = 108 giây, trong đó bộ lập kế hoạch được 55% (khoảng 1 phút), phần còn lại
+dành cho các phương án khác. Tăng **Giây tính mỗi sơ đồ** lên 30 thì bộ lập kế hoạch được khoảng 5 phút, cả lượt khoảng 9 phút và thường tốn ít vải hơn.
+
+Chế độ **Một sơ đồ theo tỷ lệ** giác riêng một sơ đồ theo số bộ từng cỡ do người dùng nhập hoặc do phần mềm gợi ý.
+
+Tab **Rập DXF của xưởng** là phần mở rộng ngoài đề: đọc rập DXF, thêm quy tắc của xưởng (canh sọc, tránh vùng lỗi vải, nhiều cuộn khác khổ, nhiều mã vải).
+Từng sơ đồ tải được dạng DXF, SVG, PLT hoặc ISO `.cut`.
+
+### Chạy từ dòng lệnh
+
+Bộ lập kế hoạch chạy được không cần web. Cách cài và mọi tùy chọn ở [chung_ket/README.md](chung_ket/README.md):
+
+```bash
+cd chung_ket
+python tools/solve.py data/228.json --time 60 --mode free --out ket_qua   # ghi ket_qua/228.json và báo cáo ket_qua/228.html
+```
+
+## Đối chiếu với đề
+
+| Yêu cầu của đề | Ở đâu trên web |
+|---|---|
+| Phối cỡ, tính số sơ đồ, số lớp, số bàn trải | **Kế hoạch cả đơn**, bảng **Kế hoạch cắt** |
+| Giác tự động, cắt đúng số lượng từng cỡ | Mọi phương án đều được kiểm trước khi hiện và trước khi xuất |
+| Tối thiểu 3 phương án, chọn bản hiệu suất cao nhất | **Các phương án**: tối đa 4 bản, bản hiệu suất cao nhất được chọn sẵn |
+| Hình từng sơ đồ và 8 chỉ tiêu | **Sơ đồ cắt** và bảng **8 chỉ tiêu** |
+| Xuất file kết quả JSON và báo cáo Cutting Plan | **File kết quả nộp**, **Xuất báo cáo SX** |
+| Tự nhập số lớp, số bộ, chiều dài bàn cắt | **Giới hạn của xưởng** |
+| Ba chế độ chiều hướng, góc riêng từng chi tiết | **Chiều hướng** |
+| Giác một sơ đồ khi đã biết số bộ, hoặc để phần mềm gợi ý tỷ lệ | **Một sơ đồ theo tỷ lệ**, **Phần mềm gợi ý** |
+| Chỉnh tay, khóa chi tiết, giác lại phần còn lại | Thanh công cụ trên hình sơ đồ |
+
+## Kết quả đo
+
+Hiệu suất gộp trên 11 đơn của Ban Tổ chức, tính bằng tổng diện tích chi tiết chia tổng diện tích vải của cả 11 đơn. Khe 0 mm, khổ 1500 mm.
+Mọi kế hoạch trong bảng đều qua bộ kiểm.
+
+| Cấu hình | Tự do | Mỗi bộ 1 chiều | Tất cả 1 chiều |
+|---|---|---|---|
+| 4 luồng, 1 phút mỗi đơn | 88,30% | 87,72% | 85,63% |
+| 4 luồng, 5 phút mỗi đơn | 89,18% | 88,63% | 86,48% |
+| 4 luồng, 10 phút mỗi đơn | 89,53% | 88,90% | 86,77% |
+| 32 luồng, 10 phút mỗi đơn | 90,00% | 89,50% | 87,48% |
+
+- Đo bằng **công cụ dòng lệnh** với lõi ở commit `fc3baf8` của kho phát triển, mỗi cấu hình một lượt chạy. Bản trên repo này dùng cùng mã C++, phần Python
+  có sửa thêm để nối vào web. Bảng này không phải số đo trên web.
+- Số chi tiết từng đơn: [4 luồng](https://github.com/jawy2k7/iu_hackathon/tree/tuki/ket-qua-10-phut-4-luong/chung_ket/bench/ket_qua_10_phut_4_luong),
+  [32 luồng](https://github.com/jawy2k7/iu_hackathon/tree/tuki/ket-qua-10-phut-32-luong/chung_ket/bench/ket_qua_10_phut_32_luong).
+- Hình đầu trang là một lượt chạy trên web với thời gian mặc định, máy 4 luồng: đơn 44720, Mỗi bộ 1 chiều, 89,99%, xong sau 103 giây.
+- Kết quả thay đổi theo số luồng, tốc độ CPU và thời gian tính. Hai lượt chạy cùng cấu hình có thể lệch nhau vài phần mười điểm.
 
 ## Cách làm
 
-Đường dẫn trong mục này tính từ `giac_so_do/`.
-
-1. **Đọc đề** (`giac/doc_de.py`): kiểm file, báo cỡ thiếu chi tiết, số lượng lệch giữa các cỡ và đường biên tự cắt; đề xuất số lớp, số bộ
-   và chiều dài bàn cắt cho ô để trống. Giới hạn đã nhập thì mọi sơ đồ phải theo, và được kiểm lại trước khi xuất file. Tên cỡ là chữ (XXS…5XL) hay số (26, 28, 7.5) đều được, viết trong file bằng chuỗi hay bằng số cũng
-   được. Cỡ xếp từ nhỏ tới lớn theo giá trị; có tên lạ thì giữ thứ tự trong file. File kết quả ghi lại tên cỡ đúng kiểu của file đề.
-2. **Lập kế hoạch và giác cả đơn** (`../chung_ket/app/`, `../ke_hoach/`, nối vào web qua `giac/loi_chung_ket.py`): giác nhanh mọi sơ đồ ít bộ, thử các
-   sơ đồ dài mà mô hình đoán là khít, rồi dồn giờ cho sơ đồ của kế hoạch tốt nhất. Số lớp của từng sơ đồ do CP-SAT và GLOP của OR-Tools chọn để
-   cắt đúng số lượng từng cỡ. Phần này chạy trong tiến trình riêng và gửi từng sơ đồ về web, nên trang vẽ được mét vải giảm dần theo thời gian;
-   bấm **Đủ rồi** lúc nào cũng lấy được bản tốt nhất đang có. Phần giờ còn lại `giac/danh_doi.py` giác thêm cho bản ít bàn và bản rẻ nhất.
-   Góc 0° hoặc 180° đặt riêng cho từng chi tiết ở hướng Tự do cũng do phần này lo. Khi người dùng đặt giờ tính quá ngắn hoặc tiến trình riêng gặp lỗi thì `giac/danh_doi.py` làm từ đầu tới cuối.
-3. **Ghép phương án** (`giac/danh_doi.py`): từ các sơ đồ đã giác, ghép ra tối đa 4 phương án, mỗi bản có một lý do riêng để chọn: ít vải nhất,
-   ít bàn nhất, rẻ nhất theo giá vải và chi phí bàn đang đặt; còn chỗ thì thêm bản cân bằng, bàn cắt ngắn, xấp vải mỏng hoặc bản dự phòng.
-   Giới hạn quá chặt, ví dụ mỗi sơ đồ một bộ, thì vẫn đủ 3 bản bằng cách chia xấp vải mỏng hơn.
-   Một bản đứng đầu nhiều mặt thì mang nhiều nhãn. Mọi bản đều cắt đúng đơn và qua bộ kiểm; bản hiệu suất cao nhất được chọn sẵn.
-4. **Giác từng sơ đồ** (`giac/giac.py`, `giac/quy_tac.py`): gọi lõi C++ `nest`. Lõi thứ hai `nest_giac` lo các góc khác 0° và 180°, khóa mảnh, nén chặt,
-   và giác thay khi `nest` không xếp vừa.
-5. **Kiểm lại**: `giac/kiem_tra.py` kiểm số lượng, giới hạn và góc xoay. `../src/verifier.py` kiểm số mảnh, hình dạng và chồng lấn
+1. **Đọc đề** (`giac_so_do/giac/doc_de.py`): kiểm file, báo cỡ thiếu chi tiết, số lượng lệch giữa các cỡ và đường biên tự cắt; đề xuất số lớp, số bộ
+   và chiều dài bàn cắt cho ô để trống. Giới hạn đã nhập thì mọi sơ đồ phải theo, và được kiểm lại trước khi xuất file. Tên cỡ là chữ (XXS…5XL)
+   hay số (26, 28, 7.5) đều được, viết trong file bằng chuỗi hay bằng số cũng được. Cỡ xếp từ nhỏ tới lớn theo giá trị; có tên lạ thì giữ thứ tự
+   trong file. File kết quả ghi lại tên cỡ đúng kiểu của file đề.
+2. **Lập kế hoạch và giác cả đơn** (`chung_ket/app/`, `ke_hoach/`, nối vào web qua `giac_so_do/giac/loi_chung_ket.py`):
+   - Giác nhanh mọi sơ đồ ít bộ, học xem đơn này hợp dựng theo hàng hay theo khối.
+   - Thử các sơ đồ dài mà mô hình đoán là khít, rồi dồn giờ cho sơ đồ của kế hoạch tốt nhất.
+   - Chọn số lớp của từng sơ đồ bằng CP-SAT và GLOP của OR-Tools để cắt đúng số lượng từng cỡ.
+   - Chạy trong tiến trình riêng và gửi từng sơ đồ về web, nên trang vẽ được mét vải giảm dần và dừng lúc nào cũng có bản tốt nhất.
+   - Khi giờ tính quá ngắn hoặc tiến trình riêng gặp lỗi thì `giac_so_do/giac/danh_doi.py` làm từ đầu tới cuối.
+3. **Ghép phương án** (`giac_so_do/giac/danh_doi.py`): dùng phần giờ còn lại giác thêm cho bản ít bàn và bản rẻ nhất, rồi ghép ra tối đa 4 phương án,
+   mỗi bản có một lý do riêng để chọn: ít vải nhất, ít bàn nhất, rẻ nhất theo giá vải và chi phí bàn đang đặt; còn chỗ thì thêm bản cân bằng, bàn cắt ngắn,
+   xấp vải mỏng hoặc bản dự phòng. Giới hạn quá chặt, ví dụ mỗi sơ đồ một bộ, thì vẫn đủ 3 bản bằng cách chia xấp vải mỏng hơn.
+   Một bản đứng đầu nhiều mặt thì mang nhiều nhãn. Mọi bản đều cắt đúng đơn và qua bộ kiểm.
+4. **Giác từng sơ đồ** (`solver_cpp/`, C++): tính va chạm bằng hình học vector (NFP), không dùng ảnh.
+   - Dựng bố cục ban đầu theo hàng hoặc theo khối, rồi thu ngắn sơ đồ và gỡ các chỗ chồng nhau.
+   - Ép tiếp bằng luyện kim: đổi chỗ hoặc dời mảnh, dồn vừa đủ để hết chồng, thỉnh thoảng nhận bản dài hơn một chút để thoát chỗ kẹt.
+   - Ở hướng Tự do, từng chi tiết được xoay riêng 0° hoặc 180° ngay từ lúc dựng; khi kẹt thì xếp lại quanh hốc trống lớn.
+   - Lõi `nester` (`chung_ket/engine/`) thay phiên với lõi này trên máy có AVX2. Lõi `nest_giac` (`solver_cpp_giac/`) lo khóa mảnh, nén chặt, các góc khác 0° và 180°,
+     và giác thay khi `nest` không xếp vừa.
+5. **Kiểm lại**: `giac_so_do/giac/kiem_tra.py` kiểm số lượng, giới hạn và góc xoay. `src/verifier.py` kiểm số mảnh, hình dạng và chồng lấn
    bằng hình học vector, viết riêng, không dùng mã của lõi C++.
-6. **Hiển thị và xuất** (`web/`): vẽ sơ đồ, cho kéo và xoay tay (xoay mà chạm mảnh khác thì tự tìm chỗ vừa gần nhất, `giac/tim_cho.py`), khóa mảnh, giác lại phần còn lại, xuất báo cáo và file kết quả JSON của đề
-   (`markers`, `placements`). Trang kiểm lại toàn bộ trước khi xuất, còn lỗi thì không xuất.
-
-Ngoài kế hoạch cả đơn, web giác được riêng một sơ đồ theo số bộ từng cỡ do người dùng nhập.
-Trước khi chạy, nút **Xem hình chi tiết** vẽ các chi tiết phần mềm đọc được từ file, theo từng cỡ hoặc chồng mọi cỡ, kèm kích thước, diện tích
-và số lượng.
+6. **Hiển thị và xuất** (`giac_so_do/web/`): vẽ sơ đồ, cho kéo và xoay tay (xoay mà chạm mảnh khác thì tự tìm chỗ vừa gần nhất, `giac_so_do/giac/tim_cho.py`),
+   khóa mảnh, giác lại phần còn lại, xuất báo cáo và file kết quả JSON của đề (`markers`, `placements`). Trang kiểm lại toàn bộ trước khi xuất, còn lỗi thì không xuất.
 
 ## Báo giá và kiểm định
 
-- **Chi phí & báo giá** (`giac/bao_gia.py`): giá vốn cắt một sản phẩm tính từ các sơ đồ đã giác. Kéo giá vải hay chi phí bàn thì giá đổi ngay.
+- **Chi phí & báo giá** (`giac_so_do/giac/bao_gia.py`): giá vốn cắt một sản phẩm tính từ các sơ đồ đã giác. Kéo giá vải hay chi phí bàn thì giá đổi ngay.
   Phần mềm thử thêm hoặc bớt vài cái cho tròn lớp và chỉ gợi ý khi rẻ hơn thật; không có cách nào thì nói thẳng là đơn đã khít.
   Nhập giá khách muốn trả, trang chỉ ra phải chỉnh đơn, mua vải giá nào hoặc đặt bao nhiêu cái thì đạt. Mọi mức giá là "rẻ nhất trong các
   sơ đồ đã giác", giác lâu hơn thì có thể còn rẻ hơn.
 - **Đánh đổi**: ba thanh kéo số bàn, số lớp và chiều dài bàn cho thấy ngay phải trả thêm bao nhiêu mét vải; mở được thành phương án để xem hình.
 - Đơn đã chỉnh khác `order` của đề thì trang khóa nút xuất file nộp, về đơn gốc thì mở lại.
-- **Kiểm định file** (`giac/kiem_dinh.py`): chấm file kết quả của bất kỳ phần mềm nào theo tám điều kiện của đề, tô đúng chỗ sai và phóng to
-  phần chồng lấn. Viết riêng, không dùng mã của bộ giác hay của hai bộ kiểm ở bước 5. Các nút **Thử phá** làm hỏng file trên bản sao để thấy
+- **Kiểm định file** (`giac_so_do/giac/kiem_dinh.py`): chấm file kết quả của bất kỳ phần mềm nào theo tám điều kiện của đề, tô đúng chỗ sai và phóng to
+  phần chồng lấn. Viết riêng, không dùng mã của bộ giác hay của hai bộ kiểm ở bước 5 của mục Cách làm. Các nút **Thử phá** làm hỏng file trên bản sao để thấy
   bộ kiểm bắt được lỗi.
+
+![Kiểm định file kết quả theo các điều kiện của đề](tai_lieu/web_kiem_dinh.png)
 
 ## Phần tự động và quyền quyết định của người dùng
 
@@ -86,34 +167,48 @@ và số lượng.
 
 ```
 giac_so_do/
-  giac/              thuật toán: đọc đề, lập kế hoạch, gọi lõi giác, kiểm, xuất file
-  web/               web demo: app.py (máy chủ, API), static/ (giao diện)
+  giac/              đọc đề, ghép phương án, báo giá, gọi lõi giác, kiểm, xuất file
+  web/               web demo: app.py, chung_ket.py (máy chủ, API), static/ (giao diện)
   scripts/           chay_demo.sh, kiem_giay_phep.py
   tests/             test của giac/ và web/
-solver_cpp/          lõi giác chính (C++), build.sh biên dịch cả hai lõi vào solver_cpp/bin/
-chung_ket/           bộ lập kế hoạch cả đơn mà web dùng, cũng chạy được từ dòng lệnh; lõi `nester` (chỉ CPU x86 có AVX2), bộ kiểm riêng
+chung_ket/           bộ lập kế hoạch cả đơn mà web dùng, cũng chạy được từ dòng lệnh
+  app/, tools/       lập kế hoạch, bộ kiểm riêng, báo cáo; tools/solve.py chạy một file đề
+  engine/            lõi `nester` (chỉ CPU x86 có AVX2)
 ke_hoach/            phần sơ đồ dài và mô hình đoán chiều dài mà chung_ket/ dùng
-solver_cpp_giac/     lõi thứ hai: góc riêng, khóa mảnh, nén chặt
+solver_cpp/          lõi giác chính (C++), build.sh biên dịch lõi chính và lõi góc riêng vào solver_cpp/bin/
+solver_cpp_giac/     lõi `nest_giac`: góc riêng, khóa mảnh, nén chặt
 src/verifier.py      bộ kiểm hình học độc lập
 tests/stress/        đề khó để thử lõi giác
+tai_lieu/            hình dùng trong README
 ```
+
+## Kiểm thử
+
+Test của web, chạy từ thư mục gốc sau khi đã `uv sync`:
+
+```bash
+sh solver_cpp/build.sh
+cd giac_so_do
+.venv/bin/python -m unittest discover -s tests      # 475 ca, khoảng 10 phút
+```
+
+Test của bộ lập kế hoạch, cần môi trường và thư mục `data/` như trong [chung_ket/README.md](chung_ket/README.md):
+
+```bash
+cd chung_ket
+python -m pytest -q -n 4 tests                      # 116 ca, khoảng 1,5 phút
+```
+
+- Vài ca đặt mốc thời gian (ví dụ dưới 2 giây), nên chạy khi máy không bận việc khác.
+- Ca kiểm giao diện cần JavaScriptCore của macOS, máy khác tự bỏ qua.
+- `test_dung_giua_chung` có thể báo hỏng trong một số máy ảo hoặc container: tiến trình đã dừng nhưng hệ thống dọn chậm khoảng một giây.
 
 ## Phần kế thừa và phần mới
 
 Sản phẩm phát triển tiếp từ mã đội đã công khai ngày 25/12/2026: hai lõi giác C++, phần chia đơn hàng, web nhập rập DXF.
 Làm mới trong giờ thi: đọc đề chung kết, đề xuất giới hạn, nối ba chế độ hướng và góc riêng của đề vào bộ giác có sẵn,
 cho chi tiết chạm nhau hoặc cách nhau một khe do người dùng đặt, tự bớt số bộ khi sơ đồ không vừa bàn cắt, tự thêm sơ đồ một bộ khi chưa ghép đủ đơn,
-bộ lập kế hoạch cả đơn, tối ưu xem được trực tiếp, các phương án có đặc trưng riêng, báo giá và đánh đổi, kiểm định file kết quả, tự tìm chỗ khi xoay mảnh, xem hình chi tiết đầu vào,
+bộ lập kế hoạch cả đơn, bước ép sơ đồ bằng luyện kim, tối ưu xem được trực tiếp, các phương án có đặc trưng riêng, báo giá và đánh đổi, kiểm định file kết quả, tự tìm chỗ khi xoay mảnh, xem hình chi tiết đầu vào,
 giác một sơ đồ theo tỷ lệ, bảng chỉ tiêu, xuất file kết quả, lịch sử sửa tay và giao diện tương ứng.
 
 Nguồn, commit và lệnh xem từng dòng khác nhau: [MA_CO_SAN.md](MA_CO_SAN.md). Công cụ AI: [AI_USAGE.md](AI_USAGE.md).
-
-## Kiểm thử
-
-Chạy từ thư mục gốc của repo, sau khi đã `uv sync` ở phần Chạy thử:
-
-```bash
-sh solver_cpp/build.sh
-cd giac_so_do
-.venv/bin/python -m unittest discover -s tests      # khoảng 8 phút
-```
