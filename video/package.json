@@ -13,6 +13,7 @@
     "@remotion/fonts": "^4.0.551",
     "@remotion/media": "^4.0.551",
     "@remotion/transitions": "^4.0.551",
+    "lucide-react": "^1.96.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "remotion": "4.0.551"
@@ -27,7 +28,7 @@
   },
   "scripts": {
     "dev": "remotion studio",
-    "render": "remotion render src/index.ts GioiThieu out/gioi-thieu-web-demo.mp4 --crf=18",
+    "render": "remotion render src/index.ts GioiThieu out/gioi-thieu-web-demo-v2.mp4 --crf=17",
     "lint": "eslint src && tsc"
   },
   "allowScripts": {
